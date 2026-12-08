@@ -62,6 +62,7 @@ nav.tabs button.on{color:var(--ink)}
 nav.tabs button.on svg{stroke:var(--ink)}
 .sheetbg{position:fixed;inset:0;background:rgba(38,38,43,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:520px;max-height:90vh;overflow:auto;border-radius:28px 28px 0 0;padding:20px 18px calc(env(safe-area-inset-bottom) + 20px);display:flex;flex-direction:column;gap:14px}
+.sheet>*{flex-shrink:0}
 .seg{display:grid;gap:4px;background:#ECEAE3;border-radius:999px;padding:4px}
 .seg button{min-height:42px;border-radius:999px;border:none;background:transparent;font-size:13px;font-weight:700}
 .seg button.on{background:#fff}
@@ -338,7 +339,7 @@ const chk = (on, color) => `<span class="check ${on ? 'on' : ''}" style="color:$
 function toast(msg) { const t = document.getElementById('toast'); t.innerHTML = `<div class="toast" role="status">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => t.innerHTML = '', 2600); }
 function frames(slug, bg, h) { return slug ? `<div class="anim" style="background:${bg};height:${h || 260}px"><img class="wa" src="frames/${slug}/frame-1.svg" alt=""><img class="wb" src="frames/${slug}/frame-2.svg" alt=""><img class="wc" src="frames/${slug}/frame-3.svg" alt=""></div>` : ''; }
 function openSheet(html) { document.getElementById('sheet').innerHTML = `<div class="sheetbg" data-act="closeSheetBg"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; }
-function closeSheet() { document.getElementById('sheet').innerHTML = ''; tutorial = null; }
+function closeSheet() { stopScan(); document.getElementById('sheet').innerHTML = ''; tutorial = null; }
 
 /* ---------- TODAY ---------- */
 function renderToday() {
@@ -444,6 +445,7 @@ function mealSheet(id) {
   ${eaten}
   <div class="between"><span class="t15">Protein</span><div class="row"><button class="round" style="background:#fff;border:1.5px solid #E2DFD7" data-act="mealProt" data-arg="${id}|-1" aria-label="Less protein">−</button><b style="min-width:60px;text-align:center;font-size:18px">${v.protein} g</b><button class="round" style="background:#fff;border:1.5px solid #E2DFD7" data-act="mealProt" data-arg="${id}|1" aria-label="More protein">+</button></div></div>
   ${v.status === 'skip' ? '' : `<div class="stack" style="gap:8px">
+    <div class="grid2" style="gap:8px"><button class="btn small" style="background:#5E7A1E" data-act="aiOpen" data-arg="${id}">📷 Photo or describe</button><button class="btn small ghost" data-act="scanOpen" data-arg="${id}">Scan barcode</button></div>
     <div class="between"><span class="t15">What did you eat?</span>${mine.length ? `<button class="small" style="border:none;background:none;text-decoration:underline" data-act="foodEdit" data-arg="${id}">${mealEdit ? 'Done editing' : 'Edit my foods'}</button>` : ''}</div>
     ${yv && yv.items && yv.items.length && !items.length ? `<button class="pill" data-act="foodYesterday" data-arg="${id}">Same as yesterday · ${esc(mealItemsText(yv))}</button>` : ''}
     ${mine.length ? `<div class="foods">${mine.map(chip).join('')}</div>` : `<p class="small" style="font-weight:500">Foods you add are saved here, so next time it's one tap.</p>`}
@@ -502,6 +504,126 @@ function cycleSheet() {
   <button class="btn ghost" data-act="periodPick">Save that date</button>
   ${starts.length ? `<p class="small">Logged starts: ${starts.map(x => nice(x)).join(', ')}</p><button class="pill" data-act="periodUndo">Remove the latest</button>` : ''}
   <p class="small">Period days are outlined in pink on your calendar. Cycle days 22–28 become your hold-steady week.</p>`);
+}
+
+
+/* ---------- meal photo → Gemini ---------- */
+const GKEY = 'wellness.geminiKey';
+const gKey = () => { try { return localStorage.getItem(GKEY) || ''; } catch (e) { return ''; } };
+let AI = {id:null, img:null, note:'', busy:false, items:null, err:'', save:false, back:null};
+function aiSheet() {
+  const m = MEALS.find(x => x.id === AI.id), back = `<button class="pill" data-act="mealSheet" data-arg="${AI.id}">‹ ${m.name}</button>`;
+  if (!gKey()) {
+    openSheet(`<div class="between">${back}<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><h2 style="font-size:20px">Set up meal photos</h2>
+    <p style="font-size:14px">The app asks Google Gemini to look at your photo. You need a free key once:</p>
+    <ol class="small" style="margin:0;padding-left:20px;color:#26262B;font-weight:500;display:flex;flex-direction:column;gap:4px;font-size:14px"><li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with a Google account.</li><li>Tap <b>Create API key</b> and copy it.</li><li>Paste it here. It stays on this phone only.</li></ol>
+    <label class="f">Gemini API key<input id="gKeyIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"></label>
+    <button class="btn" data-act="aiKeySave">Save key</button>
+    <p class="small" style="font-weight:500">Photos go to Google for the estimate. In Norway and the rest of the EEA, Google treats free use like paid use and doesn't train on it.</p>`);
+    return;
+  }
+  const items = AI.items, total = items ? items.reduce((a, f) => a + (Number(f.p) || 0), 0) : 0;
+  openSheet(`<div class="between">${back}<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <h2 style="font-size:20px">${m.name} from a photo</h2>
+  <label style="display:block;border-radius:22px;overflow:hidden;background:#F0F4DA;min-height:${AI.img ? 0 : 150}px;cursor:pointer;position:relative">
+    ${AI.img ? `<img src="${AI.img}" alt="Your meal" style="display:block;width:100%;max-height:260px;object-fit:cover">` : `<span style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:800;color:#4A5226"><span style="font-size:34px">\U0001F4F7</span>Take or choose a photo</span>`}
+    <input type="file" accept="image/*" data-field="aiPhoto" class="sr">
+  </label>
+  ${AI.img ? `<button class="small" style="align-self:flex-start;border:none;background:none;text-decoration:underline;min-height:32px" data-act="aiClearImg">Remove photo</button>` : ''}
+  <label class="f">Describe it (optional with a photo)<textarea rows="2" data-field="aiNote" placeholder="e.g. big portion, extra chicken, 2 eggs, creamy sauce">${esc(AI.note)}</textarea></label>
+  ${AI.err ? `<p style="background:var(--pink);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600;color:#6E2443">${esc(AI.err)}</p>` : ''}
+  ${items ? `<div class="eaten"><div class="between"><span class="small" style="color:#4A5226">Gemini's estimate · edit if it's off</span><b style="font-size:14px">${Math.round(total)} g</b></div>
+    ${items.map((f, i) => `<div style="display:grid;grid-template-columns:1fr 70px 32px;gap:6px;align-items:center"><input class="num" style="text-align:left;padding:0 10px;background:#fff;font-size:14px" data-field="aiItem|${i}|n" value="${esc(f.n)}" aria-label="Food name"><input class="num" style="background:#fff" type="number" inputmode="numeric" data-field="aiItem|${i}|p" value="${esc(f.p)}" aria-label="Protein grams"><button style="width:32px;height:32px;border-radius:99px;border:none;background:#fff;font-weight:800" data-act="aiDrop" data-arg="${i}" aria-label="Remove">×</button></div>`).join('')}
+    ${AI.comment ? `<p class="small" style="font-weight:500">${esc(AI.comment)}</p>` : ''}</div>
+    <button role="switch" aria-checked="${AI.save}" class="listbtn" style="border:none;min-height:48px" data-act="aiSave"><span class="t15" style="flex:1;font-size:14px">Also save these to my foods</span><span style="width:46px;height:28px;border-radius:99px;background:${AI.save ? '#5E7A1E' : '#D9D6CE'};position:relative;flex:none"><i style="position:absolute;top:3px;left:${AI.save ? 21 : 3}px;width:22px;height:22px;border-radius:99px;background:#fff"></i></span></button>
+    <button class="btn" style="background:#5E7A1E" data-act="aiAdd">Add to ${m.name.toLowerCase()} · ${Math.round(total)} g protein</button>
+    <button class="btn ghost small" data-act="aiRun" ${AI.busy ? 'disabled' : ''}>Estimate again</button>`
+  : `<button class="btn" style="background:#5E7A1E;${AI.busy || (!AI.img && !AI.note.trim()) ? 'opacity:.5' : ''}" data-act="aiRun" ${AI.busy || (!AI.img && !AI.note.trim()) ? 'disabled' : ''}>${AI.busy ? 'Looking at your meal…' : 'Estimate protein'}</button>`}
+  <p class="small" style="font-weight:500">Rough estimates. Your note helps most with sauces, portions and hidden protein.</p>`);
+}
+function shrink(file) {
+  return new Promise((res, rej) => { const url = URL.createObjectURL(file), im = new Image(); im.onload = () => { const k = Math.min(1, 1024 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.8)); }; im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that photo')); }; im.src = url; });
+}
+async function geminiEstimate(img, note, model) {
+  const parts = [{text:'You help log meals in a protein-focused food diary. Identify each distinct food in the meal ' + (img ? 'photo' : 'description') + '. Use the note to adjust foods and portions; if the note contradicts the photo, trust the note. Estimate the portion actually eaten and its protein in grams. Use short everyday English names (max 4 words) and a short portion like "150 g" or "2 slices". Combine tiny garnishes. If it is not food, return no items and explain in comment.' + (note ? '\nNote from the user: ' + note : '')}];
+  if (img) parts.push({inline_data:{mime_type:'image/jpeg', data:img.split(',')[1]}});
+  const body = {contents:[{parts}], generationConfig:{temperature:0.2, responseMimeType:'application/json', responseSchema:{type:'OBJECT', properties:{items:{type:'ARRAY', items:{type:'OBJECT', properties:{name:{type:'STRING'}, portion:{type:'STRING'}, protein_g:{type:'NUMBER'}}, required:['name','protein_g']}}, comment:{type:'STRING'}}, required:['items']}}};
+  let r;
+  try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {method:'POST', headers:{'Content-Type':'application/json', 'x-goog-api-key':gKey()}, body:JSON.stringify(body)}); }
+  catch (e) { throw new Error('No connection to Gemini. Check your internet and try again.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const msg = (j.error && j.error.message) || ''; const e = new Error(r.status === 429 ? 'Gemini\'s free limit is used up for now. Try again in a minute.' : /API key|API_KEY/i.test(msg) ? 'Gemini didn\'t accept the key. Check it in Settings → Meal photos.' : 'Gemini error: ' + (msg || r.status)); e.status = r.status; throw e; }
+  const txt = (((j.candidates || [])[0] || {}).content || {parts:[]}).parts.map(p => p.text || '').join('');
+  const out = JSON.parse(txt || '{}');
+  return {items:(out.items || []).map(f => ({n:(String(f.name || 'Food') + (f.portion ? ' (' + f.portion + ')' : '')).replace(/[|]/g, ' ').slice(0, 48), p:Math.max(0, Math.round(Number(f.protein_g) || 0))})), comment:out.comment || ''};
+}
+async function aiRun() {
+  if (AI.busy) return; AI.busy = true; AI.err = ''; aiSheet();
+  try {
+    let res; try { res = await geminiEstimate(AI.img, AI.note.trim(), 'gemini-flash-latest'); } catch (e) { if (e.status === 404) res = await geminiEstimate(AI.img, AI.note.trim(), 'gemini-2.5-flash'); else throw e; }
+    AI.items = res.items; AI.comment = res.comment;
+    if (!res.items.length) AI.err = res.comment || 'No food found. Add a note or try another photo.';
+  } catch (e) { AI.err = e.message || 'Something went wrong.'; }
+  AI.busy = false;
+  if (document.querySelector('[data-field="aiNote"]')) aiSheet();
+}
+
+/* ---------- barcode → Open Food Facts ---------- */
+let SC = {id:null, reader:null, prod:null, code:'', busy:false, err:'', grams:100};
+function stopScan() { try { if (SC.reader) SC.reader.reset(); } catch (e) {} SC.reader = null; }
+function loadZXing() { return window.ZXing ? Promise.resolve() : new Promise((res, rej) => { const t = document.createElement('script'); t.src = 'zxing.min.js'; t.onload = res; t.onerror = () => rej(new Error('Scanner could not load. Check your internet.')); document.head.appendChild(t); }); }
+function scanSheet() {
+  const m = MEALS.find(x => x.id === SC.id), back = `<button class="pill" data-act="scanBack">‹ ${m.name}</button>`, P = SC.prod;
+  if (P) {
+    const per = P.p100, opts = [];
+    if (P.serving) opts.push(['1 serving', P.serving]);
+    if (P.pack && P.pack !== P.serving) opts.push(['Whole pack', P.pack]);
+    opts.push(['100 g', 100]);
+    const prot = per == null ? null : Math.round(per * SC.grams / 100);
+    openSheet(`<div class="between">${back}<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div><p class="small" style="color:#4A5226">${esc(P.brand || 'Found it')}</p><h2 style="font-size:20px">${esc(P.name)}</h2></div>
+    ${per == null ? `<p style="background:var(--sand);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600">The database has no protein for this one. Check the label and type the protein per 100 g:</p><label class="f">Protein per 100 g<input type="number" inputmode="decimal" data-field="scanP100" placeholder="e.g. 11"></label>`
+      : `<p class="t15">${per} g protein per 100 g</p>`}
+    <div class="choices">${opts.map(([l, g]) => `<button class="${SC.grams === g ? 'on' : ''}" data-act="scanGrams" data-arg="${g}">${l === '100 g' ? l : l + ' · ' + g + ' g'}</button>`).join('')}</div>
+    <label class="f">Amount eaten (g)<input type="number" inputmode="decimal" data-field="scanG" value="${SC.grams}"></label>
+    <button class="btn" style="background:#5E7A1E;${prot == null ? 'opacity:.5' : ''}" data-act="scanAdd" ${prot == null ? 'disabled' : ''}>Add to ${m.name.toLowerCase()}${prot == null ? '' : ' · ' + prot + ' g protein'}</button>
+    <button class="btn ghost small" data-act="scanAgain">Scan something else</button>
+    <p class="small" style="font-weight:500">Saved to your foods so it's one tap next time. Data: Open Food Facts.</p>`);
+    return;
+  }
+  openSheet(`<div class="between">${back}<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <h2 style="font-size:20px">Scan a barcode</h2>
+  <div style="position:relative;border-radius:22px;overflow:hidden;background:#26262B;aspect-ratio:4/3"><video id="scanVid" playsinline muted style="width:100%;height:100%;object-fit:cover"></video><i style="position:absolute;left:12%;right:12%;top:46%;height:3px;border-radius:3px;background:#E4ECB4;box-shadow:0 0 12px #E4ECB4"></i></div>
+  <p id="scanMsg" class="small" style="font-weight:600;text-align:center">${SC.busy ? 'Looking it up…' : esc(SC.err) || 'Starting camera…'}</p>
+  <div class="addrow" style="grid-template-columns:1fr auto"><input id="scanCode" inputmode="numeric" placeholder="Or type the barcode number" value="${esc(SC.code)}"><button class="pill" data-act="scanLookup">Look up</button></div>`);
+  startScan();
+}
+async function startScan() {
+  const msg = t => { const el = document.getElementById('scanMsg'); if (el) el.textContent = t; };
+  try {
+    await loadZXing(); if (!document.getElementById('scanVid')) return;
+    const Z = window.ZXing, hints = new Map(); hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
+    stopScan(); SC.reader = new Z.BrowserMultiFormatReader(hints);
+    await SC.reader.decodeFromConstraints({video:{facingMode:'environment'}}, 'scanVid', (res) => { if (res && SC.reader) { stopScan(); if (navigator.vibrate) navigator.vibrate(60); lookup(res.getText()); } });
+    msg(SC.err || 'Point the camera at the barcode');
+  } catch (e) { msg(/Permission|NotAllowed/i.test(String(e && (e.name || e.message))) ? 'Camera access was blocked. Allow it in Settings, or type the number below.' : (e.message || 'Camera not available. Type the number below.')); }
+}
+async function lookup(code) {
+  code = String(code || '').replace(/\D/g, ''); if (code.length < 8) { toast('That barcode looks too short'); return; }
+  SC.code = code; SC.busy = true; SC.err = ''; const el = document.getElementById('scanMsg'); if (el) el.textContent = 'Looking it up…';
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + code + '.json?fields=product_name,product_name_nb,product_name_no,product_name_en,brands,nutriments,serving_quantity,product_quantity,quantity');
+    const j = await r.json();
+    if (!j || j.status !== 1 || !j.product) throw new Error('nf');
+    const p = j.product, n = p.nutriments || {};
+    const name = (p.product_name_nb || p.product_name_no || p.product_name || p.product_name_en || 'Product ' + code).trim();
+    const sq = Math.round(Number(p.serving_quantity) || 0), pq = Math.round(Number(p.product_quantity) || 0);
+    const p100 = n.proteins_100g != null && n.proteins_100g !== '' ? Math.round(Number(n.proteins_100g) * 10) / 10 : null;
+    SC.prod = {name, brand:(p.brands || '').split(',')[0].trim(), p100, serving:sq > 0 && sq < 2000 ? sq : null, pack:pq > 0 && pq <= 1000 ? pq : null};
+    SC.grams = SC.prod.serving || SC.prod.pack || 100;
+  } catch (e) { SC.err = e.message === 'nf' ? 'Not in the food database yet (' + code + '). Add it with name and protein in the meal instead.' : 'No connection. Check your internet and try again.'; }
+  SC.busy = false;
+  if (document.getElementById('scanVid') || document.querySelector('[data-act="scanAdd"]')) { scanSheet(); }
 }
 
 /* ---------- WORKOUT ---------- */
@@ -842,6 +964,9 @@ function renderSettings() {
   <section class="tile" style="background:var(--blue)"><span class="chip">Reminders</span>
   <p class="small" style="color:#26262B;font-size:14px;font-weight:500">iPhone reminders work best through the Shortcuts app. Open <b>Shortcuts → Automation → New → Time of Day</b>, pick a time, choose <b>Show Notification</b>, and type the text. Suggested:</p>
   <div style="background:#fff;border-radius:18px;padding:4px 14px">${[['Water', '08:30 · 11:00 · 15:00'], ['Pre-gym snack', '15:00'], ['Evening check-in', '22:00'], ['Wind-down', '45 min before ' + bedTime(t)], ['Back up your data', 'Sundays']].map(([a, b], i) => `<div class="between" style="min-height:44px;font-size:14px;font-weight:700;${i ? 'border-top:1px solid #F1EFE9' : ''}"><span>${a}</span><span style="color:#3E4A5C">${b}</span></div>`).join('')}</div></section>
+  <section class="tile" style="background:var(--green)"><span class="chip">Meal photos</span>
+  <p style="font-size:14px;font-weight:500">${gKey() ? 'Gemini key saved on this phone. Photo estimates are on.' : 'Add a free Gemini key to estimate meals from a photo. Open any meal → Photo or describe to set it up.'}</p>
+  ${gKey() ? `<button class="pill" style="align-self:flex-start;border:none" data-act="aiKeyRemove">Remove key</button>` : ''}</section>
   <section class="card"><h2>Your data</h2>
   <p class="small" style="font-weight:500;font-size:14px">${SYNC.on ? 'Saved on this device and synced privately to your Claude account, so it follows you across devices.' : 'Saved on this device. Back up regularly so you never lose it.'} <span id="syncState">${SYNC.state}</span></p>
   <div class="grid2" style="gap:8px"><button class="btn small" data-act="backup">Download backup</button><button class="btn small ghost" data-act="copyBackup">Copy backup</button><label class="btn small ghost" style="display:flex;align-items:center;justify-content:center">Restore backup<input type="file" accept="application/json,.json" data-field="restore" class="sr"></label><button class="btn small ghost" data-act="csv">Download CSV</button></div>
@@ -850,6 +975,7 @@ function renderSettings() {
   <section style="padding:0 6px" class="stack small" aria-label="Credits">
   <p style="font-weight:500">Exercise animations: <a href="https://bryllim.github.io/workout-guide/">Workout Guide</a> by Bryl Lim, based on Everkinetic, CC BY-SA 4.0.</p>
   <p style="font-weight:500">Body map: <a href="https://github.com/melihcolpan/MuscleMap">MuscleMap</a> by Melih Colpan, MIT licence.</p>
+  <p style="font-weight:500">Barcode data: <a href="https://world.openfoodfacts.org">Open Food Facts</a>, ODbL. Barcode scanner: <a href="https://github.com/zxing-js/library">ZXing</a>, Apache 2.0. Photo estimates: Google Gemini.</p>
   <p style="font-weight:500">General guidance, not medical advice. Check in with your GP or physio if pain gets worse.</p></section>
   </div>`;
 }
@@ -902,6 +1028,20 @@ const ACT = {
   swapKeep: a => { const [c, id] = a.split('|'); swapKeep = !swapKeep; swapSheet(c, id); },
   swapTo: a => { const [c, id, to] = a.split('|'); applySwap(c, id, to); },
   swapCustom: a => { const [c, id] = a.split('|'); const n = (document.getElementById('swName').value || '').trim().replace(/[|]/g, ' ').slice(0, 40); if (!n) { toast('Type a name first'); return; } const unit = document.getElementById('swUnit').value; const list = S.settings.customEx = S.settings.customEx || []; let cx = list.find(x => x.name.toLowerCase() === n.toLowerCase()); if (!cx) { cx = {id:'x' + Date.now().toString(36), name:n, unit, reps: unit === 'sec' ? '30 sec' : '10\u201312', muscles: exById(id).muscles.slice()}; list.push(cx); } saveMeta(); applySwap(c, id, cx.id); },
+  aiOpen: a => { if (AI.id !== a) AI = {id:a, img:null, note:'', busy:false, items:null, err:'', save:false}; aiSheet(); },
+  aiKeySave: () => { const v = (document.getElementById('gKeyIn').value || '').trim(); if (v.length < 20) { toast('That key looks too short'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} toast('Key saved'); aiSheet(); },
+  aiKeyRemove: () => { try { localStorage.removeItem(GKEY); } catch (e) {} toast('Key removed'); render(); },
+  aiClearImg: () => { AI.img = null; AI.items = null; aiSheet(); },
+  aiRun: () => aiRun(),
+  aiDrop: a => { AI.items.splice(Number(a), 1); if (!AI.items.length) AI.items = null; aiSheet(); },
+  aiSave: () => { AI.save = !AI.save; aiSheet(); },
+  aiAdd: () => { const id = AI.id; (AI.items || []).filter(f => f.n.trim()).forEach(f => { const p = Math.max(0, Math.round(Number(f.p) || 0)); mealAddItem(id, f.n.trim(), p); if (AI.save) remember(f.n.trim(), p); }); if (AI.save) saveMeta(); AI = {id:null, img:null, note:'', busy:false, items:null, err:'', save:false}; mealEdit = false; mealSheet(id); render(); toast('Added'); },
+  scanOpen: a => { SC = {id:a, reader:null, prod:null, code:'', busy:false, err:'', grams:100}; scanSheet(); },
+  scanBack: () => { const id = SC.id; stopScan(); mealSheet(id); },
+  scanLookup: () => { stopScan(); lookup(document.getElementById('scanCode').value); },
+  scanGrams: a => { SC.grams = Number(a); scanSheet(); },
+  scanAgain: () => { SC.prod = null; SC.err = ''; SC.code = ''; scanSheet(); },
+  scanAdd: () => { const P = SC.prod; if (!P || P.p100 == null) return; const g = Math.max(1, Math.round(SC.grams)), p = Math.round(P.p100 * g / 100), n = (P.name + ' (' + g + ' g)').replace(/[|,]/g, ' ').slice(0, 48); mealAddItem(SC.id, n, p); remember(n, p); saveMeta(); const id = SC.id; mealSheet(id); render(); toast('Added ' + p + ' g protein'); },
   mealClear: a => { const d = day(viewDate); delete d.meals[a]; saveDay(viewDate); closeSheet(); render(); toast('Unchecked'); },
   foodAdd: a => { const [id, src, i] = a.split('|'); const f = src === 'b' ? {n:FOODS[i][0], p:FOODS[i][1]} : myFoods()[i]; if (!f) return; mealAddItem(id, f.n, f.p); mealSheet(id); render(); },
   foodQty: a => { const [id, i, n] = a.split('|'), d = day(viewDate), v = d.meals[id]; if (!v || !v.items || !v.items[i]) return; const f = v.items[i], dq = Number(n); f.q += dq; v.protein = Math.max(0, (v.protein || 0) + dq * f.p); if (f.q <= 0) v.items.splice(i, 1); if (!v.items.length) v.protein = 0; saveDay(viewDate); mealSheet(id); render(); },
@@ -970,13 +1110,19 @@ document.addEventListener('change', ev => {
   const v = ev.target.value;
   if (f === 'restore') { const file = ev.target.files[0]; if (!file) return; file.text().then(txt => { try { const s = JSON.parse(txt); if (!s.days || !s.settings) throw new Error('Not a backup file'); S = Object.assign(freshState(), s); Object.keys(S.days).forEach(k => dirty.add('d-' + k)); dirty.add('meta'); const t = Date.now(); Object.keys(S.days).forEach(k => S.updated['d-' + k] = t); S.updated.meta = t; persistLocal(); scheduleSync(); render(); toast('Backup restored'); } catch (e) { toast('That file is not a valid backup.'); } }); return; }
   if (f === 'foodName') return;
+  if (f === 'aiPhoto') { const file = ev.target.files[0]; if (!file) return; shrink(file).then(d => { AI.img = d; AI.items = null; AI.err = ''; aiSheet(); }, e => toast(e.message)); return; }
+  if (f === 'scanG') { SC.grams = Math.max(1, Number(v) || 100); scanSheet(); return; }
+  if (f === 'scanP100') { if (SC.prod) { SC.prod.p100 = Number(String(v).replace(',', '.')) || null; scanSheet(); } return; }
   if (f === 'periodDate') { PENDING.periodDate = v; return; }
   if (f === 'steps') { day(viewDate).steps = Number(v) || 0; saveDay(viewDate); return; }
   if (f.startsWith('am.') || f.startsWith('pm.')) { const [g, k] = f.split('.'); day(viewDate)[g][k] = k === 'note' ? v : (v === '' ? null : Number(v)); saveDay(viewDate); return; }
   if (f.startsWith('set|')) { const [, key, fld] = f.split('|'); const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); const r = w.sets[key] || {}; r[fld] = v === '' ? null : Number(v); w.sets[key] = r; saveDay(s); }
 });
 document.addEventListener('input', ev => {
-  if (!ev.target.dataset || ev.target.dataset.field !== 'foodName') return;
+  const fd = ev.target.dataset && ev.target.dataset.field;
+  if (fd === 'aiNote') { AI.note = ev.target.value; const b = document.querySelector('[data-act="aiRun"]'); if (b && !AI.items && !AI.busy) { const off = !AI.img && !AI.note.trim(); b.disabled = off; b.style.opacity = off ? .5 : 1; } return; }
+  if (fd && fd.startsWith('aiItem|')) { const [, i, k] = fd.split('|'); if (AI.items && AI.items[i]) AI.items[i][k] = k === 'p' ? Number(ev.target.value) || 0 : ev.target.value; const t = document.querySelector('[data-act="aiAdd"]'); if (t) t.textContent = 'Add · ' + Math.round(AI.items.reduce((a, f) => a + (Number(f.p) || 0), 0)) + ' g protein'; return; }
+  if (fd !== 'foodName') return;
   const hit = FOODS.find(f => f[0].toLowerCase() === ev.target.value.trim().toLowerCase()), pr = document.getElementById('fProt');
   if (hit && pr && pr.value === '') pr.value = hit[1];
 });
