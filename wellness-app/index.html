@@ -568,10 +568,22 @@ async function geminiEstimate(img, note, model) {
   const out = JSON.parse(txt || '{}');
   return {items:(out.items || []).map(f => ({n:(String(f.name || 'Food') + (f.portion ? ' (' + f.portion + ')' : '')).replace(/[|]/g, ' ').slice(0, 48), p:Math.max(0, Math.round(Number(f.protein_g) || 0))})), comment:out.comment || ''};
 }
+/* try models in order: busy (503/500), rate-limited (429) or missing (404) moves on to the next */
+const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+async function geminiAuto(img, note, onTry) {
+  let last;
+  for (let i = 0; i < GEMINI_MODELS.length; i++) {
+    if (i && onTry) onTry(i);
+    try { return await geminiEstimate(img, note, GEMINI_MODELS[i]); }
+    catch (e) { last = e; if (e.keyProblem || ![404, 429, 500, 502, 503, 504].includes(e.status)) throw e; await new Promise(z => setTimeout(z, 700)); }
+  }
+  if (last && [429, 500, 502, 503, 504].includes(last.status)) throw new Error('Gemini is busy right now on every model I tried. Wait a minute and tap Estimate again.');
+  throw last;
+}
 async function aiRun() {
   if (AI.busy) return; AI.busy = true; AI.err = ''; AI.keyErr = false; aiSheet();
   try {
-    let res; try { res = await geminiEstimate(AI.img, AI.note.trim(), 'gemini-flash-latest'); } catch (e) { if (e.status === 404) res = await geminiEstimate(AI.img, AI.note.trim(), 'gemini-3.5-flash'); else throw e; }
+    const res = await geminiAuto(AI.img, AI.note.trim(), () => { const b = document.querySelector('[data-act="aiRun"]'); if (b) b.textContent = 'Busy \u2013 trying another model\u2026'; });
     AI.items = res.items; AI.comment = res.comment;
     if (!res.items.length) AI.err = res.comment || 'No food found. Add a note or try another photo.';
   } catch (e) { AI.err = e.message || 'Something went wrong.'; AI.keyErr = !!e.keyProblem; }
@@ -1045,7 +1057,7 @@ const ACT = {
   aiOpen: a => { if (AI.id !== a) AI = {id:a, img:null, note:'', busy:false, items:null, err:'', save:false}; aiSheet(); },
   aiKeySave: () => { const v = cleanKey(document.getElementById('gKeyIn').value); if (v.length < 30) { toast('That key looks too short. It starts with AQ. or AIza.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} toast('Key saved'); aiSheet(); },
   aiKeyRetry: () => { const v = cleanKey(document.getElementById('gKeyIn').value); if (v.length < 30) { toast('That key looks too short. It starts with AQ. or AIza.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} aiRun(); },
-  aiKeyTest: async () => { const v = cleanKey((document.getElementById('gKeySet') || {}).value); if (v) { if (v.length < 30) { toast('That key looks too short.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} } const el = document.getElementById('gKeyMsg'); if (el) el.textContent = 'Testing\u2026'; try { let res; try { res = await geminiEstimate(null, 'one apple', 'gemini-flash-latest'); } catch (e) { if (e.status === 404) res = await geminiEstimate(null, 'one apple', 'gemini-3.5-flash'); else throw e; } if (el) el.textContent = 'Works \u2713 (test: ' + (res.items[0] ? res.items[0].n + ', ' + res.items[0].p + ' g protein' : 'ok') + ')'; } catch (e) { if (el) el.textContent = e.message; } },
+  aiKeyTest: async () => { const v = cleanKey((document.getElementById('gKeySet') || {}).value); if (v) { if (v.length < 30) { toast('That key looks too short.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} } const el = document.getElementById('gKeyMsg'); if (el) el.textContent = 'Testing\u2026'; try { const res = await geminiAuto(null, 'one apple', () => { if (el) el.textContent = 'Busy \u2013 trying another model\u2026'; }); if (el) el.textContent = 'Works \u2713 (test: ' + (res.items[0] ? res.items[0].n + ', ' + res.items[0].p + ' g protein' : 'ok') + ')'; } catch (e) { if (el) el.textContent = e.message; } },
   aiKeyRemove: () => { try { localStorage.removeItem(GKEY); } catch (e) {} toast('Key removed'); render(); },
   aiClearImg: () => { AI.img = null; AI.items = null; aiSheet(); },
   aiRun: () => aiRun(),
