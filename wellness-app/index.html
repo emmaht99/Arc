@@ -512,7 +512,7 @@ function cycleSheet() {
 
 /* ---------- meal photo → Gemini ---------- */
 const GKEY = 'wellness.geminiKey';
-const cleanKey = v => String(v || '').replace(/[^A-Za-z0-9_\-]/g, '');
+const cleanKey = v => String(v || '').replace(/[^\x21-\x7E]/g, '');
 const gKey = () => { try { return cleanKey(localStorage.getItem(GKEY)); } catch (e) { return ''; } };
 let AI = {id:null, img:null, note:'', busy:false, items:null, err:'', save:false, back:null};
 function aiSheet() {
@@ -535,7 +535,7 @@ function aiSheet() {
   </label>
   ${AI.img ? `<button class="small" style="align-self:flex-start;border:none;background:none;text-decoration:underline;min-height:32px" data-act="aiClearImg">Remove photo</button>` : ''}
   <label class="f">What you ate<textarea rows="2" data-field="aiNote" placeholder="e.g. big portion, extra chicken, 2 eggs, creamy sauce">${esc(AI.note)}</textarea></label>
-  ${AI.err ? `<p style="background:var(--pink);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600;color:#6E2443">${esc(AI.err)}</p>` : ''}
+  ${AI.err ? `<div style="background:var(--pink);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px"><p style="font-size:14px;font-weight:600;color:#6E2443">${esc(AI.err)}</p>${AI.keyErr ? `<div class="stack" style="gap:8px;background:#fff;border-radius:14px;padding:10px 12px"><span class="small">Paste the key again \u00b7 get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (tap its copy button)</span><div class="addrow" style="grid-template-columns:1fr auto"><input id="gKeyIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza\u2026"><button class="pill" data-act="aiKeyRetry">Save &amp; try</button></div></div>` : ''}</div>` : ''}
   ${items ? `<div class="eaten"><div class="between"><span class="small" style="color:#4A5226">Gemini's estimate · edit if it's off</span><b style="font-size:14px">${Math.round(total)} g</b></div>
     ${items.map((f, i) => `<div style="display:grid;grid-template-columns:1fr 70px 32px;gap:6px;align-items:center"><input class="num" style="text-align:left;padding:0 10px;background:#fff;font-size:14px" data-field="aiItem|${i}|n" value="${esc(f.n)}" aria-label="Food name"><input class="num" style="background:#fff" type="number" inputmode="numeric" data-field="aiItem|${i}|p" value="${esc(f.p)}" aria-label="Protein grams"><button style="width:32px;height:32px;border-radius:99px;border:none;background:#fff;font-weight:800" data-act="aiDrop" data-arg="${i}" aria-label="Remove">×</button></div>`).join('')}
     ${AI.comment ? `<p class="small" style="font-weight:500">${esc(AI.comment)}</p>` : ''}</div>
@@ -560,18 +560,18 @@ async function geminiEstimate(img, note, model) {
   }
   if (!r) throw new Error((navigator.onLine === false ? 'You seem to be offline. ' : 'Couldn\'t reach Gemini. ') + 'Check your connection and try again.' + (lastErr && lastErr.message ? ' (' + lastErr.message + ')' : ''));
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const msg = (j.error && j.error.message) || ''; const e = new Error(r.status === 429 ? 'Gemini\'s free limit is used up for now. Try again in a minute.' : /API key|API_KEY/i.test(msg) ? 'Gemini didn\'t accept the key. Check it in Settings → Meal photos.' : 'Gemini error: ' + (msg || r.status)); e.status = r.status; throw e; }
+  if (!r.ok) { const msg = (j.error && j.error.message) || ''; const e = new Error(r.status === 429 ? 'Gemini\'s free limit is used up for now. Try again in a minute.' : /API key|API_KEY|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg + ' ' + ((j.error && j.error.status) || '')) || r.status === 401 || r.status === 403 ? 'Google didn\'t accept the key: ' + (msg || r.status) : 'Gemini error: ' + (msg || r.status)); e.status = r.status; e.keyProblem = /key|PERMISSION|UNAUTH/i.test(msg) || r.status === 401 || r.status === 403 || (r.status === 400 && /key/i.test(msg)); throw e; }
   const txt = (((j.candidates || [])[0] || {}).content || {parts:[]}).parts.map(p => p.text || '').join('');
   const out = JSON.parse(txt || '{}');
   return {items:(out.items || []).map(f => ({n:(String(f.name || 'Food') + (f.portion ? ' (' + f.portion + ')' : '')).replace(/[|]/g, ' ').slice(0, 48), p:Math.max(0, Math.round(Number(f.protein_g) || 0))})), comment:out.comment || ''};
 }
 async function aiRun() {
-  if (AI.busy) return; AI.busy = true; AI.err = ''; aiSheet();
+  if (AI.busy) return; AI.busy = true; AI.err = ''; AI.keyErr = false; aiSheet();
   try {
     let res; try { res = await geminiEstimate(AI.img, AI.note.trim(), 'gemini-flash-latest'); } catch (e) { if (e.status === 404) res = await geminiEstimate(AI.img, AI.note.trim(), 'gemini-2.5-flash'); else throw e; }
     AI.items = res.items; AI.comment = res.comment;
     if (!res.items.length) AI.err = res.comment || 'No food found. Add a note or try another photo.';
-  } catch (e) { AI.err = e.message || 'Something went wrong.'; }
+  } catch (e) { AI.err = e.message || 'Something went wrong.'; AI.keyErr = !!e.keyProblem; }
   AI.busy = false;
   if (document.querySelector('[data-field="aiNote"]')) aiSheet();
 }
@@ -974,6 +974,8 @@ function renderSettings() {
   <div style="background:#fff;border-radius:18px;padding:4px 14px">${[['Water', '08:30 · 11:00 · 15:00'], ['Pre-gym snack', '15:00'], ['Evening check-in', '22:00'], ['Wind-down', '45 min before ' + bedTime(t)], ['Back up your data', 'Sundays']].map(([a, b], i) => `<div class="between" style="min-height:44px;font-size:14px;font-weight:700;${i ? 'border-top:1px solid #F1EFE9' : ''}"><span>${a}</span><span style="color:#3E4A5C">${b}</span></div>`).join('')}</div></section>
   <section class="tile" style="background:var(--green)"><span class="chip">Meal photos</span>
   <p style="font-size:14px;font-weight:500">${gKey() ? 'Gemini key saved on this phone. Photo estimates are on.' : 'Add a free Gemini key to estimate meals from a photo. Open any meal → Photo or describe to set it up.'}</p>
+  <div class="addrow" style="grid-template-columns:1fr auto"><input id="gKeySet" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${gKey() ? 'Paste a new key to replace' : 'Paste your Gemini key (AIza\u2026)'}"><button class="pill" style="border:none" data-act="aiKeyTest">${gKey() ? 'Test' : 'Save'}</button></div>
+  <p id="gKeyMsg" class="small" style="color:#4A5226;font-weight:600">${gKey() ? 'Saved key ends in \u2026' + esc(gKey().slice(-4)) + '. Tap Test to check it.' : 'Get one free at aistudio.google.com/apikey.'}</p>
   ${gKey() ? `<button class="pill" style="align-self:flex-start;border:none" data-act="aiKeyRemove">Remove key</button>` : ''}</section>
   <section class="card"><h2>Your data</h2>
   <p class="small" style="font-weight:500;font-size:14px">${SYNC.on ? 'Saved on this device and synced privately to your Claude account, so it follows you across devices.' : 'Saved on this device. Back up regularly so you never lose it.'} <span id="syncState">${SYNC.state}</span></p>
@@ -1039,6 +1041,8 @@ const ACT = {
   noteRun: a => { const t = (document.getElementById('mealNote').value || '').trim(); if (!t) { toast('Write what you ate first'); return; } AI = {id:a, img:null, note:t, busy:false, items:null, err:'', save:false}; if (gKey()) aiRun(); else aiSheet(); },
   aiOpen: a => { if (AI.id !== a) AI = {id:a, img:null, note:'', busy:false, items:null, err:'', save:false}; aiSheet(); },
   aiKeySave: () => { const v = cleanKey(document.getElementById('gKeyIn').value); if (v.length < 30) { toast('That key looks too short. It usually starts with AIza.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} toast('Key saved'); aiSheet(); },
+  aiKeyRetry: () => { const v = cleanKey(document.getElementById('gKeyIn').value); if (v.length < 30) { toast('That key looks too short. It usually starts with AIza.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} aiRun(); },
+  aiKeyTest: async () => { const v = cleanKey((document.getElementById('gKeySet') || {}).value); if (v) { if (v.length < 30) { toast('That key looks too short.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} } const el = document.getElementById('gKeyMsg'); if (el) el.textContent = 'Testing\u2026'; try { let res; try { res = await geminiEstimate(null, 'one apple', 'gemini-flash-latest'); } catch (e) { if (e.status === 404) res = await geminiEstimate(null, 'one apple', 'gemini-2.5-flash'); else throw e; } if (el) el.textContent = 'Works \u2713 (test: ' + (res.items[0] ? res.items[0].n + ', ' + res.items[0].p + ' g protein' : 'ok') + ')'; } catch (e) { if (el) el.textContent = e.message; } },
   aiKeyRemove: () => { try { localStorage.removeItem(GKEY); } catch (e) {} toast('Key removed'); render(); },
   aiClearImg: () => { AI.img = null; AI.items = null; aiSheet(); },
   aiRun: () => aiRun(),
