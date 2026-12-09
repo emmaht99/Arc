@@ -445,11 +445,14 @@ function mealSheet(id) {
   ${eaten}
   <div class="between"><span class="t15">Protein</span><div class="row"><button class="round" style="background:#fff;border:1.5px solid #E2DFD7" data-act="mealProt" data-arg="${id}|-1" aria-label="Less protein">−</button><b style="min-width:60px;text-align:center;font-size:18px">${v.protein} g</b><button class="round" style="background:#fff;border:1.5px solid #E2DFD7" data-act="mealProt" data-arg="${id}|1" aria-label="More protein">+</button></div></div>
   ${v.status === 'skip' ? '' : `<div class="stack" style="gap:8px">
-    <div class="grid2" style="gap:8px"><button class="btn small" style="background:#5E7A1E" data-act="aiOpen" data-arg="${id}">📷 Photo or describe</button><button class="btn small ghost" data-act="scanOpen" data-arg="${id}">Scan barcode</button></div>
-    <div class="between"><span class="t15">What did you eat?</span>${mine.length ? `<button class="small" style="border:none;background:none;text-decoration:underline" data-act="foodEdit" data-arg="${id}">${mealEdit ? 'Done editing' : 'Edit my foods'}</button>` : ''}</div>
+    <div class="stack" style="gap:8px;background:#F0F4DA;border-radius:20px;padding:12px">
+      <label class="f" style="color:#4A5226">Describe what you ate<textarea id="mealNote" rows="2" placeholder="e.g. 2 eggs, toast with ham, a latte" style="min-height:64px;border-radius:14px;border:1.5px solid #E2DFD7;background:#fff;padding:10px 12px;font-size:16px;font-weight:600;color:var(--ink)"></textarea></label>
+      <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px"><button class="btn small" style="background:#5E7A1E" data-act="noteRun" data-arg="${id}">Estimate</button><button class="pill" style="min-height:44px;padding:0 14px" data-act="aiOpen" data-arg="${id}" aria-label="Log from a photo">📷 Photo</button><button class="pill" style="min-height:44px;padding:0 14px" data-act="scanOpen" data-arg="${id}">Barcode</button></div>
+    </div>
+    <div class="between"><span class="t15">My foods</span>${mine.length ? `<button class="small" style="border:none;background:none;text-decoration:underline" data-act="foodEdit" data-arg="${id}">${mealEdit ? 'Done editing' : 'Edit my foods'}</button>` : ''}</div>
     ${yv && yv.items && yv.items.length && !items.length ? `<button class="pill" data-act="foodYesterday" data-arg="${id}">Same as yesterday · ${esc(mealItemsText(yv))}</button>` : ''}
     ${mine.length ? `<div class="foods">${mine.map(chip).join('')}</div>` : `<p class="small" style="font-weight:500">Foods you add are saved here, so next time it's one tap.</p>`}
-    <p class="small" style="margin-top:4px">${mine.length ? 'Something new?' : 'Add what you ate'}</p>
+    <p class="small" style="margin-top:4px">${mine.length ? 'Add one by hand' : 'Or add a food by hand'}</p>
     <div class="addrow"><input id="fName" list="foodHints" placeholder="e.g. Pear" autocomplete="off" data-field="foodName"><input id="fProt" type="number" inputmode="numeric" min="0" max="150" placeholder="Protein g"><button class="pill" data-act="foodCustom" data-arg="${id}">Add</button></div>
     <datalist id="foodHints">${FOODS.filter(f => !myFoods().some(m => m.n === f[0])).map(f => `<option value="${esc(f[0])}">`).join('')}</datalist>
   </div>`}
@@ -524,13 +527,13 @@ function aiSheet() {
   }
   const items = AI.items, total = items ? items.reduce((a, f) => a + (Number(f.p) || 0), 0) : 0;
   openSheet(`<div class="between">${back}<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <h2 style="font-size:20px">${m.name} from a photo</h2>
-  <label style="display:block;border-radius:22px;overflow:hidden;background:#F0F4DA;min-height:${AI.img ? 0 : 150}px;cursor:pointer;position:relative">
-    ${AI.img ? `<img src="${AI.img}" alt="Your meal" style="display:block;width:100%;max-height:260px;object-fit:cover">` : `<span style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:800;color:#4A5226"><span style="font-size:34px">\U0001F4F7</span>Take or choose a photo</span>`}
+  <h2 style="font-size:20px">${m.name}${AI.img ? ' from a photo' : ''}</h2>
+  <label style="display:block;border-radius:22px;overflow:hidden;background:#F0F4DA;min-height:${AI.img ? 0 : (AI.note ? 64 : 150)}px;cursor:pointer;position:relative">
+    ${AI.img ? `<img src="${AI.img}" alt="Your meal" style="display:block;width:100%;max-height:260px;object-fit:cover">` : `<span style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:800;color:#4A5226"><span style="font-size:${AI.note ? 20 : 34}px">📷</span>${AI.note ? 'Add a photo (optional)' : 'Take or choose a photo'}</span>`}
     <input type="file" accept="image/*" data-field="aiPhoto" class="sr">
   </label>
   ${AI.img ? `<button class="small" style="align-self:flex-start;border:none;background:none;text-decoration:underline;min-height:32px" data-act="aiClearImg">Remove photo</button>` : ''}
-  <label class="f">Describe it (optional with a photo)<textarea rows="2" data-field="aiNote" placeholder="e.g. big portion, extra chicken, 2 eggs, creamy sauce">${esc(AI.note)}</textarea></label>
+  <label class="f">What you ate<textarea rows="2" data-field="aiNote" placeholder="e.g. big portion, extra chicken, 2 eggs, creamy sauce">${esc(AI.note)}</textarea></label>
   ${AI.err ? `<p style="background:var(--pink);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600;color:#6E2443">${esc(AI.err)}</p>` : ''}
   ${items ? `<div class="eaten"><div class="between"><span class="small" style="color:#4A5226">Gemini's estimate · edit if it's off</span><b style="font-size:14px">${Math.round(total)} g</b></div>
     ${items.map((f, i) => `<div style="display:grid;grid-template-columns:1fr 70px 32px;gap:6px;align-items:center"><input class="num" style="text-align:left;padding:0 10px;background:#fff;font-size:14px" data-field="aiItem|${i}|n" value="${esc(f.n)}" aria-label="Food name"><input class="num" style="background:#fff" type="number" inputmode="numeric" data-field="aiItem|${i}|p" value="${esc(f.p)}" aria-label="Protein grams"><button style="width:32px;height:32px;border-radius:99px;border:none;background:#fff;font-weight:800" data-act="aiDrop" data-arg="${i}" aria-label="Remove">×</button></div>`).join('')}
@@ -1028,6 +1031,7 @@ const ACT = {
   swapKeep: a => { const [c, id] = a.split('|'); swapKeep = !swapKeep; swapSheet(c, id); },
   swapTo: a => { const [c, id, to] = a.split('|'); applySwap(c, id, to); },
   swapCustom: a => { const [c, id] = a.split('|'); const n = (document.getElementById('swName').value || '').trim().replace(/[|]/g, ' ').slice(0, 40); if (!n) { toast('Type a name first'); return; } const unit = document.getElementById('swUnit').value; const list = S.settings.customEx = S.settings.customEx || []; let cx = list.find(x => x.name.toLowerCase() === n.toLowerCase()); if (!cx) { cx = {id:'x' + Date.now().toString(36), name:n, unit, reps: unit === 'sec' ? '30 sec' : '10\u201312', muscles: exById(id).muscles.slice()}; list.push(cx); } saveMeta(); applySwap(c, id, cx.id); },
+  noteRun: a => { const t = (document.getElementById('mealNote').value || '').trim(); if (!t) { toast('Write what you ate first'); return; } AI = {id:a, img:null, note:t, busy:false, items:null, err:'', save:false}; if (gKey()) aiRun(); else aiSheet(); },
   aiOpen: a => { if (AI.id !== a) AI = {id:a, img:null, note:'', busy:false, items:null, err:'', save:false}; aiSheet(); },
   aiKeySave: () => { const v = (document.getElementById('gKeyIn').value || '').trim(); if (v.length < 20) { toast('That key looks too short'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} toast('Key saved'); aiSheet(); },
   aiKeyRemove: () => { try { localStorage.removeItem(GKEY); } catch (e) {} toast('Key removed'); render(); },
