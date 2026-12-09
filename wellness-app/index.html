@@ -512,7 +512,8 @@ function cycleSheet() {
 
 /* ---------- meal photo → Gemini ---------- */
 const GKEY = 'wellness.geminiKey';
-const gKey = () => { try { return localStorage.getItem(GKEY) || ''; } catch (e) { return ''; } };
+const cleanKey = v => String(v || '').replace(/[^A-Za-z0-9_\-]/g, '');
+const gKey = () => { try { return cleanKey(localStorage.getItem(GKEY)); } catch (e) { return ''; } };
 let AI = {id:null, img:null, note:'', busy:false, items:null, err:'', save:false, back:null};
 function aiSheet() {
   const m = MEALS.find(x => x.id === AI.id), back = `<button class="pill" data-act="mealSheet" data-arg="${AI.id}">‹ ${m.name}</button>`;
@@ -551,9 +552,13 @@ async function geminiEstimate(img, note, model) {
   const parts = [{text:'You help log meals in a protein-focused food diary. Identify each distinct food in the meal ' + (img ? 'photo' : 'description') + '. Use the note to adjust foods and portions; if the note contradicts the photo, trust the note. Estimate the portion actually eaten and its protein in grams. Use short everyday English names (max 4 words) and a short portion like "150 g" or "2 slices". Combine tiny garnishes. If it is not food, return no items and explain in comment.' + (note ? '\nNote from the user: ' + note : '')}];
   if (img) parts.push({inline_data:{mime_type:'image/jpeg', data:img.split(',')[1]}});
   const body = {contents:[{parts}], generationConfig:{temperature:0.2, responseMimeType:'application/json', responseSchema:{type:'OBJECT', properties:{items:{type:'ARRAY', items:{type:'OBJECT', properties:{name:{type:'STRING'}, portion:{type:'STRING'}, protein_g:{type:'NUMBER'}}, required:['name','protein_g']}}, comment:{type:'STRING'}}, required:['items']}}};
-  let r;
-  try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {method:'POST', headers:{'Content-Type':'application/json', 'x-goog-api-key':gKey()}, body:JSON.stringify(body)}); }
-  catch (e) { throw new Error('No connection to Gemini. Check your internet and try again.'); }
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(gKey());
+  let r, lastErr;
+  for (let t = 0; t < 2 && !r; t++) {
+    try { r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); }
+    catch (e) { lastErr = e; await new Promise(z => setTimeout(z, 1200)); }
+  }
+  if (!r) throw new Error((navigator.onLine === false ? 'You seem to be offline. ' : 'Couldn\'t reach Gemini. ') + 'Check your connection and try again.' + (lastErr && lastErr.message ? ' (' + lastErr.message + ')' : ''));
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const msg = (j.error && j.error.message) || ''; const e = new Error(r.status === 429 ? 'Gemini\'s free limit is used up for now. Try again in a minute.' : /API key|API_KEY/i.test(msg) ? 'Gemini didn\'t accept the key. Check it in Settings → Meal photos.' : 'Gemini error: ' + (msg || r.status)); e.status = r.status; throw e; }
   const txt = (((j.candidates || [])[0] || {}).content || {parts:[]}).parts.map(p => p.text || '').join('');
@@ -1033,7 +1038,7 @@ const ACT = {
   swapCustom: a => { const [c, id] = a.split('|'); const n = (document.getElementById('swName').value || '').trim().replace(/[|]/g, ' ').slice(0, 40); if (!n) { toast('Type a name first'); return; } const unit = document.getElementById('swUnit').value; const list = S.settings.customEx = S.settings.customEx || []; let cx = list.find(x => x.name.toLowerCase() === n.toLowerCase()); if (!cx) { cx = {id:'x' + Date.now().toString(36), name:n, unit, reps: unit === 'sec' ? '30 sec' : '10\u201312', muscles: exById(id).muscles.slice()}; list.push(cx); } saveMeta(); applySwap(c, id, cx.id); },
   noteRun: a => { const t = (document.getElementById('mealNote').value || '').trim(); if (!t) { toast('Write what you ate first'); return; } AI = {id:a, img:null, note:t, busy:false, items:null, err:'', save:false}; if (gKey()) aiRun(); else aiSheet(); },
   aiOpen: a => { if (AI.id !== a) AI = {id:a, img:null, note:'', busy:false, items:null, err:'', save:false}; aiSheet(); },
-  aiKeySave: () => { const v = (document.getElementById('gKeyIn').value || '').trim(); if (v.length < 20) { toast('That key looks too short'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} toast('Key saved'); aiSheet(); },
+  aiKeySave: () => { const v = cleanKey(document.getElementById('gKeyIn').value); if (v.length < 30) { toast('That key looks too short. It usually starts with AIza.'); return; } try { localStorage.setItem(GKEY, v); } catch (e) {} toast('Key saved'); aiSheet(); },
   aiKeyRemove: () => { try { localStorage.removeItem(GKEY); } catch (e) {} toast('Key removed'); render(); },
   aiClearImg: () => { AI.img = null; AI.items = null; aiSheet(); },
   aiRun: () => aiRun(),
