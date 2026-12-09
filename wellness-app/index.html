@@ -125,13 +125,15 @@ const MEALS = [
   {id:'evening', name:'Evening', time:'Planned treat', protein:3}
 ];
 /* protein per typical portion, rounded estimates */
-const FOODS = [
-  ['Pear',1],['Apple',0],['Banana',1],['Orange',1],['Berries, a bowl',1],['Veggies / salad',2],
-  ['Egg',6],['Skyr / Greek yogurt',17],['Cottage cheese, 100 g',11],['Protein shake',25],['Protein bar',20],['Glass of milk',8],
-  ['Cheese slice',4],['Ham / turkey slices',10],['Bread slice',4],['Oats, 40 g',5],['Handful of nuts',5],['Hummus, 2 tbsp',2],
-  ['Chicken, palm size',30],['Fish / salmon, palm size',25],['Tuna, 1 can',25],['Mince, palm size',22],['Tofu, 100 g',12],['Beans / lentils, ½ cup',8],
-  ['Rice / pasta / potatoes',5],['Treat / chocolate',2]
+const FOODS = [ /* name, protein, carbs, fat, kcal per typical portion (rough) */
+  ['Pear',1,25,0,100],['Apple',0,25,0,95],['Banana',1,27,0,105],['Orange',1,15,0,62],['Berries, a bowl',1,15,0,60],['Veggies / salad',2,8,0,40],
+  ['Egg',6,1,5,72],['Skyr / Greek yogurt',17,7,0,100],['Cottage cheese, 100 g',11,3,3,85],['Protein shake',25,3,2,130],['Protein bar',20,20,7,210],['Glass of milk',8,10,3,100],
+  ['Cheese slice',4,0,4,55],['Ham / turkey slices',10,1,2,60],['Bread slice',4,15,1,90],['Oats, 40 g',5,24,3,150],['Handful of nuts',5,5,15,180],['Hummus, 2 tbsp',2,4,5,70],
+  ['Chicken, palm size',30,0,4,165],['Fish / salmon, palm size',25,0,13,220],['Tuna, 1 can',25,0,1,110],['Mince, palm size',22,0,15,230],['Tofu, 100 g',12,2,7,120],['Beans / lentils, \u00bd cup',8,20,1,115],
+  ['Rice / pasta / potatoes',5,40,1,190],['Treat / chocolate',2,20,10,180]
 ];
+const fx = f => f ? (f.c != null ? {c:f.c, f:f.f, k:f.k} : null) : null;
+const hintX = n => { const h = FOODS.find(x => x[0].toLowerCase() === String(n).toLowerCase()); return h ? {c:h[2], f:h[3], k:h[4]} : null; };
 const MOODS = [
   {id:'great', label:'Great', bg:'#E4ECB4', v:5},
   {id:'calm', label:'Calm', bg:'#D6E5FA', v:4},
@@ -287,6 +289,8 @@ function phase(cd) { if (!cd) return null; if (cd <= 5) return {name:'Period', k
 function waterGoal(s) { if (S.settings.waterOverride) return S.settings.waterOverride; const w = weekOf(s); if (w <= 2) return 1500; if (w <= 4) return 2000; return isGymDay(s) ? 2500 : 2000; }
 function stepsGoal(s) { if (S.settings.stepsOverride) return S.settings.stepsOverride; const w = weekOf(s); return w <= 2 ? 6000 : w <= 4 ? 7000 : 8000; }
 function bedTime(s) { if (S.settings.bedOverride) return S.settings.bedOverride; const w = weekOf(s); return w <= 2 ? '00:30' : w <= 4 ? '00:00' : '23:30'; }
+function fatGoal() { return S.settings.fat || Math.round(S.settings.kcal * 0.30 / 9); }
+function carbGoal(s) { const extra = kcalGoal(s) - S.settings.kcal; return Math.round((S.settings.carbs || (S.settings.kcal - S.settings.protein * 4 - fatGoal() * 9) / 4) + extra / 4); }
 function kcalGoal(s) { const p = phase(cycleDay(s)); return S.settings.kcal + (S.settings.prefs.pms && p && p.key === 'pms' ? 200 : 0); }
 function walkGoal(s) { const w = weekOf(s); return [10,10,15,20,20,25,25,30][Math.min(w, 8) - 1]; }
 function wallGoal(s) { return Math.min(60, 30 + 10 * (weekOf(s) - 1)); }
@@ -302,6 +306,15 @@ function exercisesFor(code, s) {
 function setsFor(e, s) { return (lighterWeek(s) && e.sets > 2) ? 2 : e.sets; }
 function waterTotal(d) { return d.water.reduce((a, b) => a + b.ml, 0); }
 function waterBy(d, hhmm) { return d.water.filter(w => w.t <= hhmm).reduce((a, b) => a + b.ml, 0); }
+const PLAN_P = MEALS.reduce((a, m) => a + m.protein, 0);
+function macros(d, s) {
+  const o = {p:protein(d), c:0, f:0, k:0, missing:0, est:0};
+  MEALS.forEach(m => { const v = d.meals[m.id]; if (!v || !v.status || v.status === 'skip') return;
+    if (v.items && v.items.length) v.items.forEach(it => { if (it.c == null) { o.missing++; return; } o.c += it.c * it.q; o.f += it.f * it.q; o.k += (it.k || 0) * it.q; });
+    else if (v.status === 'on') { const sh = m.protein / PLAN_P; o.c += sh * carbGoal(s); o.f += sh * fatGoal(); o.k += sh * kcalGoal(s); o.est++; }
+    else o.missing++; });
+  o.c = Math.round(o.c); o.f = Math.round(o.f); o.k = Math.round(o.k); return o;
+}
 function protein(d) { return MEALS.reduce((a, m) => a + ((d.meals[m.id] && d.meals[m.id].status !== 'skip') ? (d.meals[m.id].protein || 0) : 0), 0); }
 function workoutSets(d) { const w = d.workout; if (!w || !w.sets) return 0; return Object.values(w.sets).filter(x => x.done).length; }
 function workoutDone(d) { return !!(d.workout && (d.workout.finished || workoutSets(d) > 0)); }
@@ -364,7 +377,7 @@ function renderToday() {
       ${[['#5B4BA6','Score', sc.n + ' / ' + sc.total],['#4F7FCC','Water', fmtL(wt)],['#9DB53A','Protein', pr + ' g']].map(([c, l, v]) => `<div><span class="small" style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:9px;background:${c};display:inline-block"></i>${l}</span><div style="font-size:18px;font-weight:800">${v}</div></div>`).join('')}
     </div>
     <p style="font-size:14px;color:var(--soft);text-align:center">${msg}</p>
-    ${ph && ph.key === 'pms' && S.settings.prefs.pms ? `<p class="small" style="background:var(--pink);padding:8px 12px;border-radius:14px;color:#6E2443;text-align:center">Hold-steady week: about ${kcalGoal(s).toLocaleString('en-US')} kcal, lighter sets count as full wins.</p>` : ''}
+    ${ph && ph.key === 'pms' && S.settings.prefs.pms ? `<p class="small" style="background:var(--pink);padding:8px 12px;border-radius:14px;color:#6E2443;text-align:center">Hold-steady week: a little more food is planned in, and lighter sets count as full wins.</p>` : ''}
   </section>
   <div class="grid2">
     <div class="stack" style="gap:12px">
@@ -413,12 +426,76 @@ function renderToday() {
       <button class="listbtn" style="min-height:44px" data-act="pmSheet">${chk(d.pm.done, 'var(--lavD)')}<span style="display:flex;flex-direction:column"><span class="t15" style="font-size:14px">Evening</span><span class="small">${d.pm.done ? 'Energy ' + d.pm.energy + ' · ' + (MOODS.find(m => m.id === d.pm.mood) || {label:''}).label : 'Energy, mood, stress'}</span></span></button>
     </section>
   </div>
+  ${macroCard(s, d)}
+  ${summaryCard()}
   <section class="card" aria-label="Evening habits" style="gap:4px">
     <div class="between"><h2>Wind-down</h2><span class="small">Lights out ${bedTime(s)}</span></div>
     <button class="listbtn" style="border-top:none" data-act="habit" data-arg="windDown">${chk(d.habits.windDown, 'var(--lavD)')}<span class="t15">Lights out on time</span></button>
     <button class="listbtn" data-act="habit" data-arg="phoneAway">${chk(d.habits.phoneAway, 'var(--lavD)')}<span class="t15">Phone on the charger, away from bed</span></button>
   </section>
   </div>`;
+}
+
+
+/* ---------- macros + daily summary ---------- */
+function macroCard(s, d) {
+  const M = macros(d, s), rows = [['Protein', M.p, S.settings.protein, '#9DB53A', '#F0F4DA'], ['Carbs', M.c, carbGoal(s), '#C9822F', '#F6EBDD'], ['Fat', M.f, fatGoal(), '#7C6CC4', '#EDE8FB']];
+  return `<section class="card" aria-label="Macros" style="gap:8px"><div class="between"><h2>Macros</h2><span class="small">${M.est ? 'includes planned meals' : s === todayStr() ? 'today' : short(s)}</span></div>
+  ${rows.map(([l, v, g, c, t]) => `<div><div class="between" style="font-size:14px;font-weight:700"><span>${l}</span><span style="color:#4E4E56">${v} / ${g} g</span></div>${bar(g ? v / g : 0, c, t)}</div>`).join('')}
+  ${M.missing ? `<div class="between small" style="font-weight:500"><span>${M.missing} food${M.missing > 1 ? 's have' : ' has'} only protein logged</span>${gKey() ? `<button class="pill" style="min-height:36px" data-act="fillMacros">Fill in</button>` : ''}</div>` : ''}</section>`;
+}
+function offTrack(s, d) {
+  const M = macros(d, s), out = [];
+  if (!MEALS.some(m => d.meals[m.id] && d.meals[m.id].status)) return null;
+  const P = S.settings.protein, C = carbGoal(s), F = fatGoal(), K = kcalGoal(s);
+  const full = ['breakfast','lunch','snack','dinner'].filter(id => d.meals[id] && d.meals[id].status).length >= 3;
+  if (M.p < P * 0.9) out.push(['p', 'Protein ' + (P - M.p) + ' g short']);
+  if (M.c > C * 1.15) out.push(['c', 'Carbs ' + (M.c - C) + ' g over']); else if (full && M.c < C * 0.7) out.push(['c', 'Carbs quite low']);
+  if (M.f > F * 1.2) out.push(['f', 'Fat ' + (M.f - F) + ' g over']); else if (full && M.f < F * 0.6) out.push(['f', 'Fat quite low']);
+  if (M.k > K * 1.1) out.push(['k', 'Portions a bit bigger than your plan overall']); else if (full && M.k < K * 0.75 && M.missing === 0) out.push(['k', 'You ate quite a bit less than planned. Make sure you eat enough to recover']);
+  return {M, out};
+}
+function summaryDay() { const t = todayStr(), h = new Date().getHours(); if (viewDate !== t) return viewDate; if (h >= 19) return t; const y = addDays(t, -1), yd = S.days[y]; return yd && !(yd.summary && yd.summary.seen) && MEALS.some(m => yd.meals && yd.meals[m.id] && yd.meals[m.id].status) ? y : null; }
+function summaryCard() {
+  const s = summaryDay(); if (!s) return ''; const d = day(s), R = offTrack(s, d); if (!R) return '';
+  const label = s === todayStr() ? 'Today' : s === addDays(todayStr(), -1) ? 'Yesterday' : nice(s).split(' ').slice(0, 1).join(' ');
+  const sum = d.summary || {};
+  if (!R.out.length) return `<section class="tile" style="background:var(--green)" aria-label="Day summary"><div class="between"><span class="chip">${label}</span>${s !== todayStr() ? `<button class="small" style="border:none;background:none;text-decoration:underline;min-height:32px" data-act="sumSeen" data-arg="${s}">Hide</button>` : ''}</div><p style="font-size:16px;font-weight:800">On track ✓ Nothing to adjust.</p></section>`;
+  return `<section class="tile" style="background:var(--sand)" aria-label="Day summary"><div class="between"><span class="chip">${label} · to adjust</span>${s !== todayStr() ? `<button class="small" style="border:none;background:none;text-decoration:underline;min-height:32px" data-act="sumSeen" data-arg="${s}">Hide</button>` : ''}</div>
+  <ul style="margin:0;padding-left:20px;font-size:14px;font-weight:700;display:flex;flex-direction:column;gap:2px">${R.out.map(o => `<li>${esc(o[1])}</li>`).join('')}</ul>
+  ${sum.tips ? `<div style="background:#fff;border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px"><b style="font-size:12px;color:#5A4630">For ${s === todayStr() ? 'tomorrow' : 'today'}</b>${sum.tips.map(t => `<p style="font-size:14px;font-weight:600">${esc(t)}</p>`).join('')}</div>`
+    : gKey() ? `<button class="btn small" style="background:#9A6A2A" data-act="sumTips" data-arg="${s}" ${SUMBUSY ? 'disabled' : ''}>${SUMBUSY ? 'Thinking…' : 'Tips for ' + (s === todayStr() ? 'tomorrow' : 'today')}</button>` : `<p class="small" style="color:#5A4630">Add a Gemini key in Settings to get personal tips.</p>`}
+  ${sum.err ? `<p class="small" style="color:#6E2443">${esc(sum.err)}</p>` : ''}</section>`;
+}
+let SUMBUSY = false;
+async function sumTips(s) {
+  const d = day(s), R = offTrack(s, d); if (!R || SUMBUSY) return; SUMBUSY = true; render();
+  const eaten = MEALS.map(m => { const v = d.meals[m.id]; if (!v || !v.status) return null; return m.name + ': ' + (v.status === 'skip' ? 'skipped' : (v.items && v.items.length ? v.items.map(f => (f.q > 1 ? f.q + '× ' : '') + f.n).join(', ') : 'as planned')); }).filter(Boolean).join('\n');
+  const mine = myFoods().slice(0, 25).map(f => f.n + ' (' + f.p + ' g protein' + (f.c != null ? ', ' + f.c + ' g carbs, ' + f.f + ' g fat' : '') + ')').join('; ');
+  const ph = phase(cycleDay(s));
+  const prompt = 'You are a kind, practical nutrition coach for a woman doing strength training, aiming for a steady fat loss with high protein. Give at most 2 short, concrete tips (max 25 words each) for ' + (s === todayStr() ? 'tomorrow' : 'today') + ' that fix what was off. Suggest specific foods, swaps or portion changes, preferring foods she already eats. NEVER mention calories, kcal, energy numbers or weight. No guilt, no lecturing. If portions were too big overall, talk about portion sizes, not numbers.\n'
+    + 'Off track: ' + R.out.map(o => o[1]).join('; ') + '\nTargets: protein ' + S.settings.protein + ' g, carbs ' + carbGoal(s) + ' g, fat ' + fatGoal() + ' g. Logged: protein ' + R.M.p + ' g, carbs ' + R.M.c + ' g, fat ' + R.M.f + ' g.\n'
+    + 'What she ate:\n' + eaten + '\nFoods she often eats: ' + (mine || 'none saved yet') + '\nMeal times: breakfast, lunch 11:00, snack 15:00, dinner 18:00, small evening treat.\n'
+    + (isGymDay(addDays(s, s === todayStr() ? 1 : 0)) ? 'The next day is a gym day.\n' : '') + (ph && ph.key === 'pms' ? 'She is in her premenstrual week; be extra gentle and allow a bit more food.\n' : '');
+  try {
+    const out = await geminiTry(model => geminiCall(model, [{text:prompt}], {type:'OBJECT', properties:{tips:{type:'ARRAY', items:{type:'STRING'}}}, required:['tips']}));
+    d.summary = Object.assign(d.summary || {}, {tips:(out.tips || []).slice(0, 2).map(t => String(t).slice(0, 220)), err:null});
+  } catch (e) { d.summary = Object.assign(d.summary || {}, {err:e.message}); }
+  SUMBUSY = false; saveDay(s); render();
+}
+async function fillMacros() {
+  const s = viewDate, d = day(s), need = [];
+  MEALS.forEach(m => { const v = d.meals[m.id]; if (v && v.items) v.items.forEach(it => { if (it.c == null) need.push(it); }); });
+  if (!need.length) return; toast('Filling in carbs and fat…');
+  const names = [...new Set(need.map(it => it.n))];
+  try {
+    const out = await geminiTry(model => geminiCall(model, [{text:'For each food portion below, estimate carbs and fat in grams and kcal for the stated portion. Protein is given for context. Norwegian foods are common. Return one entry per food with the exact same name.\n' + names.map(n => '- ' + n + ' (' + (need.find(it => it.n === n).p) + ' g protein)').join('\n')}], {type:'OBJECT', properties:{items:{type:'ARRAY', items:{type:'OBJECT', properties:{name:{type:'STRING'}, carbs_g:{type:'NUMBER'}, fat_g:{type:'NUMBER'}, kcal:{type:'NUMBER'}}, required:['name','carbs_g','fat_g','kcal']}}}, required:['items']}));
+    let n = 0;
+    (out.items || []).forEach(r => { const x = {c:num(r.carbs_g), f:num(r.fat_g), k:num(r.kcal)}, key = String(r.name || '').toLowerCase();
+      need.filter(it => it.n.toLowerCase() === key).forEach(it => { Object.assign(it, x); n++; });
+      const mf = myFoods().find(f => f.n.toLowerCase() === key && f.c == null); if (mf) Object.assign(mf, x); });
+    saveDay(s); saveMeta(); render(); toast(n ? 'Filled in ' + n + ' food' + (n > 1 ? 's' : '') : 'Couldn\'t match the foods. Try again.');
+  } catch (e) { toast(e.message); }
 }
 
 /* ---------- sheets for Today ---------- */
@@ -428,7 +505,7 @@ function myFoods() {
   if (!st.foodsMigrated) { const u = st.foodUse || {}; FOODS.forEach(([n, p]) => { if (u[n] && !st.myFoods.some(f => f.n === n)) st.myFoods.push({n, p}); }); st.foodsMigrated = true; }
   return st.myFoods;
 }
-function remember(n, p) { const mf = myFoods(); const ex = mf.find(f => f.n.toLowerCase() === n.toLowerCase()); if (ex) ex.p = p; else mf.unshift({n, p}); }
+function remember(n, p, x) { const mf = myFoods(); x = x || hintX(n); let ex = mf.find(f => f.n.toLowerCase() === n.toLowerCase()); if (ex) ex.p = p; else { ex = {n, p}; mf.unshift(ex); } if (x && x.c != null) Object.assign(ex, {c:x.c, f:x.f, k:x.k}); }
 function foodUse() { S.settings.foodUse = S.settings.foodUse || {}; return S.settings.foodUse; }
 function mealRec(id) { const d = day(viewDate); return d.meals[id]; }
 function mealItemsText(v) { if (!v || !v.items || !v.items.length) return ''; return v.items.map(f => (f.q > 1 ? f.q + '× ' : '') + f.n).join(', '); }
@@ -460,12 +537,12 @@ function mealSheet(id) {
   <button class="btn" data-act="closeSheetRender">Done</button>
   ${d.meals[id] ? `<button class="btn ghost" data-act="mealClear" data-arg="${id}">Uncheck ${m.name.toLowerCase()}</button>` : ''}`);
 }
-function mealAddItem(id, n, p) {
+function mealAddItem(id, n, p, x) {
   const d = day(viewDate), m = MEALS.find(x => x.id === id);
   let v = d.meals[id];
   if (!v || !v.items || !v.items.length) v = {status:(v && v.status && v.status !== 'skip') ? v.status : 'on', protein:0, items:[]};
   const ex = v.items.find(f => f.n === n && f.p === p);
-  if (ex) ex.q++; else v.items.push({n, p, q:1});
+  if (ex) { ex.q++; if (x && x.c != null && ex.c == null) Object.assign(ex, {c:x.c, f:x.f, k:x.k}); } else v.items.push(Object.assign({n, p, q:1}, x && x.c != null ? {c:x.c, f:x.f, k:x.k} : {}));
   v.protein = Math.max(0, (v.protein || 0) + p);
   d.meals[id] = v;
   const u = foodUse(); u[n] = (u[n] || 0) + 1; saveMeta();
@@ -536,8 +613,8 @@ function aiSheet() {
   ${AI.img ? `<button class="small" style="align-self:flex-start;border:none;background:none;text-decoration:underline;min-height:32px" data-act="aiClearImg">Remove photo</button>` : ''}
   <label class="f">What you ate<textarea rows="2" data-field="aiNote" placeholder="e.g. big portion, extra chicken, 2 eggs, creamy sauce">${esc(AI.note)}</textarea></label>
   ${AI.err ? `<div style="background:var(--pink);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px"><p style="font-size:14px;font-weight:600;color:#6E2443">${esc(AI.err)}</p>${AI.keyErr ? `<div class="stack" style="gap:8px;background:#fff;border-radius:14px;padding:10px 12px"><span class="small">Paste the key again \u00b7 get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (tap its copy button)</span><div class="addrow" style="grid-template-columns:1fr auto"><input id="gKeyIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AQ.\u2026 or AIza\u2026"><button class="pill" data-act="aiKeyRetry">Save &amp; try</button></div></div>` : ''}</div>` : ''}
-  ${items ? `<div class="eaten"><div class="between"><span class="small" style="color:#4A5226">Gemini's estimate · edit if it's off</span><b style="font-size:14px">${Math.round(total)} g</b></div>
-    ${items.map((f, i) => `<div style="display:grid;grid-template-columns:1fr 70px 32px;gap:6px;align-items:center"><input class="num" style="text-align:left;padding:0 10px;background:#fff;font-size:14px" data-field="aiItem|${i}|n" value="${esc(f.n)}" aria-label="Food name"><input class="num" style="background:#fff" type="number" inputmode="numeric" data-field="aiItem|${i}|p" value="${esc(f.p)}" aria-label="Protein grams"><button style="width:32px;height:32px;border-radius:99px;border:none;background:#fff;font-weight:800" data-act="aiDrop" data-arg="${i}" aria-label="Remove">×</button></div>`).join('')}
+  ${items ? `<div class="eaten"><div class="between"><span class="small" style="color:#4A5226">Gemini's estimate \u00b7 numbers are protein (g), edit if off</span><b style="font-size:14px">${Math.round(total)} g</b></div>
+    ${items.map((f, i) => `<div style="display:grid;grid-template-columns:1fr 70px 32px;gap:6px;align-items:center"><input class="num" style="text-align:left;padding:0 10px;background:#fff;font-size:14px" data-field="aiItem|${i}|n" value="${esc(f.n)}" aria-label="Food name"><input class="num" style="background:#fff" type="number" inputmode="numeric" data-field="aiItem|${i}|p" value="${esc(f.p)}" aria-label="Protein grams"><button style="width:32px;height:32px;border-radius:99px;border:none;background:#fff;font-weight:800" data-act="aiDrop" data-arg="${i}" aria-label="Remove">\u00d7</button></div>${f.c != null ? `<span class="small" style="font-weight:500;margin:-2px 0 4px 10px">protein \u00b7 carbs ${f.c} g \u00b7 fat ${f.f} g</span>` : ''}`).join('')}
     ${AI.comment ? `<p class="small" style="font-weight:500">${esc(AI.comment)}</p>` : ''}</div>
     <button role="switch" aria-checked="${AI.save}" class="listbtn" style="border:none;min-height:48px" data-act="aiSave"><span class="t15" style="flex:1;font-size:14px">Also save these to my foods</span><span style="width:46px;height:28px;border-radius:99px;background:${AI.save ? '#5E7A1E' : '#D9D6CE'};position:relative;flex:none"><i style="position:absolute;top:3px;left:${AI.save ? 21 : 3}px;width:22px;height:22px;border-radius:99px;background:#fff"></i></span></button>
     <button class="btn" style="background:#5E7A1E" data-act="aiAdd">Add to ${m.name.toLowerCase()} · ${Math.round(total)} g protein</button>
@@ -548,10 +625,8 @@ function aiSheet() {
 function shrink(file) {
   return new Promise((res, rej) => { const url = URL.createObjectURL(file), im = new Image(); im.onload = () => { const k = Math.min(1, 1024 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.8)); }; im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that photo')); }; im.src = url; });
 }
-async function geminiEstimate(img, note, model) {
-  const parts = [{text:'You help log meals in a protein-focused food diary. Identify each distinct food in the meal ' + (img ? 'photo' : 'description') + '. Use the note to adjust foods and portions; if the note contradicts the photo, trust the note. Estimate the portion actually eaten and its protein in grams. Use short everyday English names (max 4 words) and a short portion like "150 g" or "2 slices". Combine tiny garnishes. If it is not food, return no items and explain in comment.' + (note ? '\nNote from the user: ' + note : '')}];
-  if (img) parts.push({inline_data:{mime_type:'image/jpeg', data:img.split(',')[1]}});
-  const body = {contents:[{parts}], generationConfig:{temperature:0.2, responseMimeType:'application/json', responseSchema:{type:'OBJECT', properties:{items:{type:'ARRAY', items:{type:'OBJECT', properties:{name:{type:'STRING'}, portion:{type:'STRING'}, protein_g:{type:'NUMBER'}}, required:['name','protein_g']}}, comment:{type:'STRING'}}, required:['items']}}};
+async function geminiCall(model, parts, schema) {
+  const body = {contents:[{parts}], generationConfig:{temperature:0.2, responseMimeType:'application/json', responseSchema:schema}};
   const base = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
   const send = viaQuery => fetch(viaQuery ? base + '?key=' + encodeURIComponent(gKey()) : base, {method:'POST', headers:viaQuery ? {'Content-Type':'application/json'} : {'Content-Type':'application/json', 'x-goog-api-key':gKey()}, body:JSON.stringify(body)});
   let r, lastErr;
@@ -565,19 +640,26 @@ async function geminiEstimate(img, note, model) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const msg = (j.error && j.error.message) || ''; const e = new Error(r.status === 429 ? 'Gemini\'s free limit is used up for now. Try again in a minute.' : /API key|API_KEY|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg + ' ' + ((j.error && j.error.status) || '')) || r.status === 401 || r.status === 403 ? 'Google didn\'t accept the key: ' + (msg || r.status) : 'Gemini error: ' + (msg || r.status)); e.status = r.status; e.keyProblem = /key|PERMISSION|UNAUTH/i.test(msg) || r.status === 401 || r.status === 403 || (r.status === 400 && /key/i.test(msg)); throw e; }
   const txt = (((j.candidates || [])[0] || {}).content || {parts:[]}).parts.map(p => p.text || '').join('');
-  const out = JSON.parse(txt || '{}');
-  return {items:(out.items || []).map(f => ({n:(String(f.name || 'Food') + (f.portion ? ' (' + f.portion + ')' : '')).replace(/[|]/g, ' ').slice(0, 48), p:Math.max(0, Math.round(Number(f.protein_g) || 0))})), comment:out.comment || ''};
+  return JSON.parse(txt || '{}');
+}
+const num = v => Math.max(0, Math.round(Number(v) || 0));
+async function geminiEstimate(img, note, model) {
+  const parts = [{text:'You help log meals in a food diary that tracks protein, carbs and fat. Identify each distinct food in the meal ' + (img ? 'photo' : 'description') + '. Use the note to adjust foods and portions; if the note contradicts the photo, trust the note. Norwegian foods and brands are common. Estimate the portion actually eaten and its protein, carbs and fat in grams, plus kcal. Use short everyday English names (max 4 words) and a short portion like "150 g" or "2 slices". Combine tiny garnishes. If it is not food, return no items and explain in comment.' + (note ? '\nNote from the user: ' + note : '')}];
+  if (img) parts.push({inline_data:{mime_type:'image/jpeg', data:img.split(',')[1]}});
+  const out = await geminiCall(model, parts, {type:'OBJECT', properties:{items:{type:'ARRAY', items:{type:'OBJECT', properties:{name:{type:'STRING'}, portion:{type:'STRING'}, protein_g:{type:'NUMBER'}, carbs_g:{type:'NUMBER'}, fat_g:{type:'NUMBER'}, kcal:{type:'NUMBER'}}, required:['name','protein_g','carbs_g','fat_g','kcal']}}, comment:{type:'STRING'}}, required:['items']});
+  return {items:(out.items || []).map(f => ({n:(String(f.name || 'Food') + (f.portion ? ' (' + f.portion + ')' : '')).replace(/[|]/g, ' ').slice(0, 48), p:num(f.protein_g), c:num(f.carbs_g), f:num(f.fat_g), k:num(f.kcal)})), comment:out.comment || ''};
 }
 /* try models in order: busy (503/500), rate-limited (429) or missing (404) moves on to the next */
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-async function geminiAuto(img, note, onTry) {
+async function geminiAuto(img, note, onTry) { return geminiTry(model => geminiEstimate(img, note, model), onTry); }
+async function geminiTry(fn, onTry) {
   let last;
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     if (i && onTry) onTry(i);
-    try { return await geminiEstimate(img, note, GEMINI_MODELS[i]); }
+    try { return await fn(GEMINI_MODELS[i]); }
     catch (e) { last = e; if (e.keyProblem || ![404, 429, 500, 502, 503, 504].includes(e.status)) throw e; await new Promise(z => setTimeout(z, 700)); }
   }
-  if (last && [429, 500, 502, 503, 504].includes(last.status)) throw new Error('Gemini is busy right now on every model I tried. Wait a minute and tap Estimate again.');
+  if (last && [429, 500, 502, 503, 504].includes(last.status)) throw new Error('Gemini is busy right now on every model I tried. Wait a minute and try again.');
   throw last;
 }
 async function aiRun() {
@@ -606,7 +688,7 @@ function scanSheet() {
     openSheet(`<div class="between">${back}<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div><p class="small" style="color:#4A5226">${esc(P.brand || 'Found it')}</p><h2 style="font-size:20px">${esc(P.name)}</h2></div>
     ${per == null ? `<p style="background:var(--sand);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600">The database has no protein for this one. Check the label and type the protein per 100 g:</p><label class="f">Protein per 100 g<input type="number" inputmode="decimal" data-field="scanP100" placeholder="e.g. 11"></label>`
-      : `<p class="t15">${per} g protein per 100 g</p>`}
+      : `<p class="t15">${per} g protein per 100 g${P.c100 != null ? ` <span class="small">\u00b7 carbs ${Math.round(P.c100)} g \u00b7 fat ${Math.round(P.f100 || 0)} g</span>` : ''}</p>`}
     <div class="choices">${opts.map(([l, g]) => `<button class="${SC.grams === g ? 'on' : ''}" data-act="scanGrams" data-arg="${g}">${l === '100 g' ? l : l + ' · ' + g + ' g'}</button>`).join('')}</div>
     <label class="f">Amount eaten (g)<input type="number" inputmode="decimal" data-field="scanG" value="${SC.grams}"></label>
     <button class="btn" style="background:#5E7A1E;${prot == null ? 'opacity:.5' : ''}" data-act="scanAdd" ${prot == null ? 'disabled' : ''}>Add to ${m.name.toLowerCase()}${prot == null ? '' : ' · ' + prot + ' g protein'}</button>
@@ -642,7 +724,9 @@ async function lookup(code) {
     const name = (p.product_name_nb || p.product_name_no || p.product_name || p.product_name_en || 'Product ' + code).trim();
     const sq = Math.round(Number(p.serving_quantity) || 0), pq = Math.round(Number(p.product_quantity) || 0);
     const p100 = n.proteins_100g != null && n.proteins_100g !== '' ? Math.round(Number(n.proteins_100g) * 10) / 10 : null;
-    SC.prod = {name, brand:(p.brands || '').split(',')[0].trim(), p100, serving:sq > 0 && sq < 2000 ? sq : null, pack:pq > 0 && pq <= 1000 ? pq : null};
+    const g100 = k => n[k] != null && n[k] !== '' ? Number(n[k]) : null;
+    const c100 = g100('carbohydrates_100g'), f100 = g100('fat_100g'), k100 = g100('energy-kcal_100g') != null ? g100('energy-kcal_100g') : (g100('energy_100g') != null ? g100('energy_100g') / 4.184 : null);
+    SC.prod = {name, brand:(p.brands || '').split(',')[0].trim(), p100, c100, f100, k100, serving:sq > 0 && sq < 2000 ? sq : null, pack:pq > 0 && pq <= 1000 ? pq : null};
     SC.grams = SC.prod.serving || SC.prod.pack || 100;
   } catch (e) { SC.err = e.message === 'nf' ? 'Not in the food database yet (' + code + '). Add it with name and protein in the meal instead.' : 'No connection. Check your internet and try again.'; }
   SC.busy = false;
@@ -949,8 +1033,10 @@ function measSheet() {
 function renderSettings() {
   const st = S.settings, t = todayStr();
   const rows = [
-    ['kcal', 'Calories', '+200 in your premenstrual week', st.kcal.toLocaleString('en-US') + ' kcal', '#C9822F'],
     ['protein', 'Protein', 'The most important number', st.protein + ' g', '#9DB53A'],
+    ['carbs', 'Carbs', st.carbs ? 'Your own target' : 'Follows your energy target', carbGoal(t) + ' g', '#C9822F'],
+    ['fat', 'Fat', st.fat ? 'Your own target' : 'About 30% of energy', fatGoal() + ' g', '#7C6CC4'],
+    ['kcal', 'Energy target', 'Background only, never shown on Today', st.kcal.toLocaleString('en-US') + ' kcal', '#D9D6CE'],
     ['water', 'Water', st.waterOverride ? 'Your own target' : 'Follows your plan', fmtL(waterGoal(t)), '#4F7FCC'],
     ['steps', 'Steps', st.stepsOverride ? 'Your own target' : 'Follows your plan', stepsGoal(t).toLocaleString('en-US'), '#7FA6E0'],
     ['bed', 'Lights out', st.bedOverride ? 'Your own time' : 'Moves earlier as weeks pass', bedTime(t), '#5B4BA6'],
@@ -962,7 +1048,7 @@ function renderSettings() {
   <header><p class="sub">Your plan, your data</p><h1>Settings</h1></header>
   <section class="card" style="gap:0"><h2 style="margin-bottom:8px">Daily targets</h2>
   ${rows.map(r => `<div class="row" style="min-height:62px;border-top:1px solid #F1EFE9"><i style="width:12px;height:12px;border-radius:9px;background:${r[4]};flex:none"></i><span style="flex:1;display:flex;flex-direction:column"><span class="t15">${r[1]}</span><span class="small" style="font-weight:500">${r[2]}</span></span><button class="round" style="width:40px;height:40px;border:1.5px solid #E2DFD7;background:#fff" data-act="step" data-arg="${r[0]}|-1" aria-label="Decrease ${r[1]}">−</button><b style="min-width:74px;text-align:center;font-size:14px">${r[3]}</b><button class="round" style="width:40px;height:40px;border:1.5px solid #E2DFD7;background:#fff" data-act="step" data-arg="${r[0]}|1" aria-label="Increase ${r[1]}">+</button></div>`).join('')}
-  ${st.waterOverride || st.stepsOverride || st.bedOverride ? `<button class="pill" style="margin-top:8px" data-act="resetTargets">Back to the plan's targets</button>` : ''}
+  ${st.waterOverride || st.stepsOverride || st.bedOverride || st.carbs || st.fat ? `<button class="pill" style="margin-top:8px" data-act="resetTargets">Back to the plan's targets</button>` : ''}
   </section>
   <section class="tile" style="background:var(--green)"><div class="between"><span class="chip">Goals &amp; dates</span><button class="pill" style="min-height:40px;border:none" data-act="goalsSheet">Edit</button></div>
   <div class="grid2" style="gap:8px">${[['Plan start', G().start ? short(G().start) : 'Not set'], ['Weight goal', G().weight1 ? G().weight1 + ' kg' + (G().date1 ? ' · ' + short(G().date1) : '') : 'Not set'], ['Front split', G().split ? short(G().split) : 'Not set'], [G().tripName || 'Trip', G().trip ? short(G().trip) : 'Not set']].map(([a, b]) => `<div style="background:#fff;border-radius:16px;padding:10px 12px"><span class="small" style="color:#4A5226">${esc(a)}</span><div style="font-weight:800">${esc(b)}</div></div>`).join('')}</div></section>
@@ -1063,17 +1149,20 @@ const ACT = {
   aiRun: () => aiRun(),
   aiDrop: a => { AI.items.splice(Number(a), 1); if (!AI.items.length) AI.items = null; aiSheet(); },
   aiSave: () => { AI.save = !AI.save; aiSheet(); },
-  aiAdd: () => { const id = AI.id; (AI.items || []).filter(f => f.n.trim()).forEach(f => { const p = Math.max(0, Math.round(Number(f.p) || 0)); mealAddItem(id, f.n.trim(), p); if (AI.save) remember(f.n.trim(), p); }); if (AI.save) saveMeta(); AI = {id:null, img:null, note:'', busy:false, items:null, err:'', save:false}; mealEdit = false; mealSheet(id); render(); toast('Added'); },
+  aiAdd: () => { const id = AI.id; (AI.items || []).filter(f => f.n.trim()).forEach(f => { const p = Math.max(0, Math.round(Number(f.p) || 0)); mealAddItem(id, f.n.trim(), p, fx(f)); if (AI.save) remember(f.n.trim(), p, fx(f)); }); if (AI.save) saveMeta(); AI = {id:null, img:null, note:'', busy:false, items:null, err:'', save:false}; mealEdit = false; mealSheet(id); render(); toast('Added'); },
   scanOpen: a => { SC = {id:a, reader:null, prod:null, code:'', busy:false, err:'', grams:100}; scanSheet(); },
   scanBack: () => { const id = SC.id; stopScan(); mealSheet(id); },
   scanLookup: () => { stopScan(); lookup(document.getElementById('scanCode').value); },
   scanGrams: a => { SC.grams = Number(a); scanSheet(); },
   scanAgain: () => { SC.prod = null; SC.err = ''; SC.code = ''; scanSheet(); },
-  scanAdd: () => { const P = SC.prod; if (!P || P.p100 == null) return; const g = Math.max(1, Math.round(SC.grams)), p = Math.round(P.p100 * g / 100), n = (P.name + ' (' + g + ' g)').replace(/[|,]/g, ' ').slice(0, 48); mealAddItem(SC.id, n, p); remember(n, p); saveMeta(); const id = SC.id; mealSheet(id); render(); toast('Added ' + p + ' g protein'); },
+  scanAdd: () => { const P = SC.prod; if (!P || P.p100 == null) return; const g = Math.max(1, Math.round(SC.grams)), p = Math.round(P.p100 * g / 100), n = (P.name + ' (' + g + ' g)').replace(/[|,]/g, ' ').slice(0, 48); const x = P.c100 != null && P.f100 != null ? {c:Math.round(P.c100 * g / 100), f:Math.round(P.f100 * g / 100), k:Math.round((P.k100 || 0) * g / 100)} : null; mealAddItem(SC.id, n, p, x); remember(n, p, x); saveMeta(); const id = SC.id; mealSheet(id); render(); toast('Added ' + p + ' g protein'); },
+  sumTips: a => sumTips(a),
+  sumSeen: a => { const d = day(a); d.summary = Object.assign(d.summary || {}, {seen:true}); saveDay(a); render(); },
+  fillMacros: () => fillMacros(),
   mealClear: a => { const d = day(viewDate); delete d.meals[a]; saveDay(viewDate); closeSheet(); render(); toast('Unchecked'); },
-  foodAdd: a => { const [id, src, i] = a.split('|'); const f = src === 'b' ? {n:FOODS[i][0], p:FOODS[i][1]} : myFoods()[i]; if (!f) return; mealAddItem(id, f.n, f.p); mealSheet(id); render(); },
+  foodAdd: a => { const [id, src, i] = a.split('|'); const f = src === 'b' ? {n:FOODS[i][0], p:FOODS[i][1], c:FOODS[i][2], f:FOODS[i][3], k:FOODS[i][4]} : myFoods()[i]; if (!f) return; mealAddItem(id, f.n, f.p, fx(f)); mealSheet(id); render(); },
   foodQty: a => { const [id, i, n] = a.split('|'), d = day(viewDate), v = d.meals[id]; if (!v || !v.items || !v.items[i]) return; const f = v.items[i], dq = Number(n); f.q += dq; v.protein = Math.max(0, (v.protein || 0) + dq * f.p); if (f.q <= 0) v.items.splice(i, 1); if (!v.items.length) v.protein = 0; saveDay(viewDate); mealSheet(id); render(); },
-  foodCustom: a => { const n = (document.getElementById('fName').value || '').trim().replace(/[|,]/g, ' ').slice(0, 40); const p = Math.max(0, Math.min(150, Math.round(Number(document.getElementById('fProt').value) || 0))); if (!n) { toast('Give it a name first'); return; } remember(n, p); saveMeta(); mealAddItem(a, n, p); mealSheet(a); render(); },
+  foodCustom: a => { const n = (document.getElementById('fName').value || '').trim().replace(/[|,]/g, ' ').slice(0, 40); const p = Math.max(0, Math.min(150, Math.round(Number(document.getElementById('fProt').value) || 0))); if (!n) { toast('Give it a name first'); return; } remember(n, p); saveMeta(); mealAddItem(a, n, p, fx(myFoods().find(f => f.n.toLowerCase() === n.toLowerCase()))); mealSheet(a); render(); },
   foodDel: a => { const [id, , i] = a.split('|'); myFoods().splice(Number(i), 1); saveMeta(); mealSheet(id); },
   foodEdit: a => { mealEdit = !mealEdit; mealSheet(a); },
   foodYesterday: a => { const yv = S.days[addDays(viewDate, -1)].meals[a]; const d = day(viewDate); d.meals[a] = JSON.parse(JSON.stringify({status:yv.status === 'skip' ? 'on' : yv.status, protein:yv.protein, items:yv.items})); const u = foodUse(); yv.items.forEach(f => u[f.n] = (u[f.n] || 0) + 1); saveMeta(); saveDay(viewDate); mealSheet(a); render(); },
@@ -1111,6 +1200,8 @@ const ACT = {
   step: a => { const [k, dir] = a.split('|'), n = Number(dir), st = S.settings, t = todayStr();
     if (k === 'kcal') st.kcal = Math.max(1400, Math.min(2600, st.kcal + 50 * n));
     if (k === 'protein') st.protein = Math.max(60, Math.min(180, st.protein + 5 * n));
+    if (k === 'carbs') st.carbs = Math.max(50, Math.min(400, carbGoal(t) - (kcalGoal(t) - st.kcal) / 4 + 5 * n));
+    if (k === 'fat') st.fat = Math.max(30, Math.min(150, fatGoal() + 5 * n));
     if (k === 'water') st.waterOverride = Math.max(500, Math.min(4000, waterGoal(t) + 250 * n));
     if (k === 'steps') st.stepsOverride = Math.max(2000, Math.min(20000, stepsGoal(t) + 500 * n));
     if (k === 'bed') { const [h, m] = bedTime(t).split(':').map(Number); let mins = (h < 12 ? h + 24 : h) * 60 + m + 15 * n; mins = Math.max(21 * 60 + 30, Math.min(26 * 60, mins)); st.bedOverride = pad(Math.floor(mins / 60) % 24) + ':' + pad(mins % 60); }
@@ -1122,7 +1213,7 @@ const ACT = {
     S.settings.goals = {start: v('gStart') || todayStr(), weight0: num('gW0'), weight1: num('gW1'), date1: v('gD1'), weight2: num('gW2'), date2: v('gD2'), split: v('gSplit'), trip: v('gTrip'), tripName: v('gTripName')};
     if (num('gKcal')) S.settings.kcal = Math.round(num('gKcal')); if (num('gProt')) S.settings.protein = Math.round(num('gProt'));
     saveMeta(); closeSheet(); render(); toast('Plan saved'); },
-  resetTargets: () => { S.settings.waterOverride = S.settings.stepsOverride = S.settings.bedOverride = null; saveMeta(); render(); },
+  resetTargets: () => { S.settings.waterOverride = S.settings.stepsOverride = S.settings.bedOverride = S.settings.carbs = S.settings.fat = null; saveMeta(); render(); },
   gym: a => { const g = S.settings.gym; S.settings.gym = g.includes(a) ? g.filter(x => x !== a) : g.concat([a]); saveMeta(); render(); },
   pref: a => { S.settings.prefs[a] = !S.settings.prefs[a]; saveMeta(); render(); },
   backup: () => exportFile('wellness-backup-' + todayStr() + '.json', JSON.stringify(S, null, 1), 'application/json'),
@@ -1171,9 +1262,9 @@ async function exportFile(name, data, type) {
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); S.lastBackup = todayStr(); saveMeta(); render(); } catch (e) { toast('Downloads are blocked here. Use Copy backup.'); }
 }
 function toCSV() {
-  const head = ['date','week','cycle_day','water_ml','protein_g','meals_on_plan','meals_off_plan','steps','sleep_h','sleep_q','weight','energy','mood','stress','cravings','workout','sets_done','walk_min','stretch_morning','stretch_after','stretch_evening','lights_out_on_time','score_pct','foods'];
+  const head = ['date','week','cycle_day','water_ml','protein_g','meals_on_plan','meals_off_plan','steps','sleep_h','sleep_q','weight','energy','mood','stress','cravings','workout','sets_done','walk_min','stretch_morning','stretch_after','stretch_evening','lights_out_on_time','score_pct','foods','carbs_g','fat_g','kcal'];
   const lines = [head.join(',')];
-  Object.keys(S.days).sort().forEach(k => { const d = day(k); lines.push([k, weekOf(k), cycleDay(k) || '', waterTotal(d), protein(d), MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'on').length, MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'off').length, d.steps || '', d.am.sleepH || '', d.am.sleepQ || '', d.am.weight || '', d.pm.energy || '', d.pm.mood || '', d.pm.stress || '', d.pm.cravings || '', d.workout ? d.workout.session : '', workoutSets(d), d.workout && d.workout.walkDone ? d.workout.walkMin : '', d.routines.morning ? 1 : 0, d.routines.after ? 1 : 0, d.routines.evening ? 1 : 0, d.habits.windDown ? 1 : 0, Math.round(score(k).pct * 100), MEALS.map(m => mealItemsText(d.meals[m.id])).filter(Boolean).join(' / ').replace(/,/g, ';')].join(',')); });
+  Object.keys(S.days).sort().forEach(k => { const d = day(k); lines.push([k, weekOf(k), cycleDay(k) || '', waterTotal(d), protein(d), MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'on').length, MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'off').length, d.steps || '', d.am.sleepH || '', d.am.sleepQ || '', d.am.weight || '', d.pm.energy || '', d.pm.mood || '', d.pm.stress || '', d.pm.cravings || '', d.workout ? d.workout.session : '', workoutSets(d), d.workout && d.workout.walkDone ? d.workout.walkMin : '', d.routines.morning ? 1 : 0, d.routines.after ? 1 : 0, d.routines.evening ? 1 : 0, d.habits.windDown ? 1 : 0, Math.round(score(k).pct * 100), MEALS.map(m => mealItemsText(d.meals[m.id])).filter(Boolean).join(' / ').replace(/,/g, ';'), macros(d, k).c, macros(d, k).f, macros(d, k).k].join(',')); });
   return lines.join('\n');
 }
 
