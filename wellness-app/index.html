@@ -81,7 +81,7 @@ nav.tabs button.on svg{stroke:var(--ink)}
 .addrow input{min-height:44px;border-radius:14px;border:1.5px solid #E2DFD7;background:#fff;padding:8px 10px;font-size:16px;font-weight:600;color:var(--ink);width:100%}
 .num{width:100%;min-height:44px;border-radius:14px;border:none;background:#F4F2EC;text-align:center;font-size:16px;font-weight:700}
 .num.done{background:#EDE8FB}
-.pk{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:28px;min-width:32px;cursor:pointer;vertical-align:middle}.pk .pkv{display:none}.pk .eo{display:none}.pk svg{flex:none}body.showkg .pk .pkv{display:inline}body.showkg .pk .eo{display:inline}body.showkg .pk .ec{display:none}body:not(.showkg) .pkt{opacity:0}
+.pk{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-height:28px;min-width:24px;cursor:pointer;vertical-align:middle}.pk .pkv{display:none}.pk .eo{display:none}.pk svg{flex:none}body.showkg .pk{display:inline;min-height:0;min-width:0}body.showkg .pk .pkv{display:inline}body.showkg .pk .eo{display:inline}body.showkg .pk .ec{display:none}body:not(.showkg) .pkt{opacity:0}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--soft)}
 label.f input,label.f textarea{min-height:48px;border-radius:14px;border:1.5px solid #E2DFD7;background:#fff;padding:10px 12px;font-size:16px;font-weight:600;color:var(--ink)}
 .anim{position:relative;border-radius:16px;height:260px;overflow:hidden}
@@ -932,7 +932,7 @@ function renderProgress() {
   const nowW = wavg.length ? wavg[wavg.length - 1].avg : null;
   const split = latestMeas('split'), toe = latestMeas('toe');
   const goals = [
-    ['Weight', w1 ? (nowW && sw ? ((nowW - sw) <= 0 ? '−' : '+') + Math.abs(nowW - sw).toFixed(1) + ' kg so far' : (g.date1 ? 'By ' + short(g.date1) : '')) : 'Set a goal in Settings', sw ? sw.toFixed(1) : '–', nowW ? nowW.toFixed(1) : '–', w1 ? String(w1) : '–', nowW && sw && w1 && sw !== w1 ? (sw - nowW) / (sw - w1) : 0, '#D6E5FA', '#3F6FB8', true],
+    ['Weight', w1 ? (nowW && sw ? pk(((nowW - sw) <= 0 ? '−' : '+') + Math.abs(nowW - sw).toFixed(1) + ' kg', true) + ' so far' : (g.date1 ? 'By ' + short(g.date1) : '')) : 'Set a goal in Settings', sw ? sw.toFixed(1) : '–', nowW ? nowW.toFixed(1) : '–', w1 ? String(w1) : '–', nowW && sw && w1 && sw !== w1 ? (sw - nowW) / (sw - w1) : 0, '#D6E5FA', '#3F6FB8', true],
     ['Front split', g.split ? 'Gap to floor, ' + short(g.split) : 'Gap to floor', split ? split.first + ' cm' : '–', split ? split.last + ' cm' : '–', '0 cm', split && split.first ? (split.first - split.last) / split.first : 0, '#F8D3E1', '#B8436F'],
     ['Leg strength', 'Wall sit' + (g.trip ? ' by ' + short(g.trip) : ''), '30 s', bestWall() ? bestWall() + ' s' : '–', '60 s', bestWall() ? (bestWall() - 30) / 30 : 0, '#DCD3F7', '#5B4BA6'],
     ['Walking fitness', 'Incline walk', '10 min', bestWalk() ? bestWalk() + ' min' : '–', '30 min', bestWalk() ? (bestWalk() - 10) / 20 : 0, '#E4ECB4', '#5E7A1E']
