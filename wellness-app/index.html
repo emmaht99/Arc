@@ -81,7 +81,7 @@ nav.tabs button.on svg{stroke:var(--ink)}
 .addrow input{min-height:44px;border-radius:14px;border:1.5px solid #E2DFD7;background:#fff;padding:8px 10px;font-size:16px;font-weight:600;color:var(--ink);width:100%}
 .num{width:100%;min-height:44px;border-radius:14px;border:none;background:#F4F2EC;text-align:center;font-size:16px;font-weight:700}
 .num.done{background:#EDE8FB}
-[data-peek]{cursor:pointer}[data-peek] .pk{transition:filter .2s}[data-peek]:not(.on) .pk{filter:blur(6px);-webkit-user-select:none;user-select:none}[data-peek] .pkt{transition:opacity .2s}[data-peek]:not(.on) .pkt{opacity:0}.peekhint{font-size:11px;font-weight:700;color:#5E5E66}[data-peek].on .peekhint{visibility:hidden}
+.pk{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:28px;min-width:32px;cursor:pointer;vertical-align:middle}.pk .pkv{display:none}.pk .eo{display:none}.pk svg{flex:none}body.showkg .pk .pkv{display:inline}body.showkg .pk .eo{display:inline}body.showkg .pk .ec{display:none}body:not(.showkg) .pkt{opacity:0}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--soft)}
 label.f input,label.f textarea{min-height:48px;border-radius:14px;border:1.5px solid #E2DFD7;background:#fff;padding:10px 12px;font-size:16px;font-weight:600;color:var(--ink)}
 .anim{position:relative;border-radius:16px;height:260px;overflow:hidden}
@@ -108,6 +108,10 @@ a{color:var(--ink)}
 {
 /* ---------- constants ---------- */
 const LS = 'wellness.v1';
+const EYE_C = '<svg class="ec" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 10c2.5 3 5.5 4.5 9 4.5s6.5-1.5 9-4.5M6.5 13.2 5 15.5M12 14.5V17M17.5 13.2l1.5 2.3"/></svg>';
+const EYE_O = '<svg class="eo" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="opacity:.55"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const pk = (v, small) => `<span class="pk" role="button" tabindex="0" data-act="peek" aria-label="Show or hide kg"><span class="pkv">${v}</span>${EYE_C}${small ? '' : EYE_O}</span>`;
+try { if (localStorage.getItem('wellness.showKg') === '1') document.body.classList.add('showkg'); } catch (e) {}
 const DOW = ['Su','Mo','Tu','We','Th','Fr','Sa'];
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
@@ -986,7 +990,7 @@ function renderProgress() {
       <i style="position:absolute;left:${here * 100}%;top:54px;width:24px;height:24px;margin-left:-12px;border-radius:99px;background:#5B4BA6;border:4px solid #fff;box-shadow:0 0 0 2px #5B4BA6"></i>
       <span style="position:absolute;left:0;top:0;font-size:11px;font-weight:800;color:#5B4BA6">You are here</span>
     </div>
-    <div class="grid2" style="gap:10px">${goals.map(g => `<div ${g[8] ? 'data-peek data-act="peek" aria-label="Tap to show kg"' : ''} style="background:${g[6]};border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="row">${ring(56, 23, 8, [{pct:g[5], color:g[7], track:'#fff'}], `<b style="font-size:13px">${Math.round(Math.max(0, Math.min(1, g[5])) * 100)}%</b>`)}<span style="display:flex;flex-direction:column"><b style="font-size:14px;line-height:1.25">${g[0]}</b><span class="small" style="font-size:11px">${g[1]}</span></span></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:#fff;border-radius:14px;padding:8px 2px">${[['Start', g[2]], ['Now', g[3]], ['Goal', g[4]]].map(([l, v], i) => `<span style="display:flex;flex-direction:column"><span style="font-size:10.5px;font-weight:700;color:#5E5E66">${l}</span><b ${g[8] ? 'class="pk"' : ''} style="font-size:13px;${i === 1 ? 'color:' + g[7] : ''}">${v}</b></span>`).join('')}</div>${g[8] && sw ? '<span class="peekhint" style="text-align:center">Tap to show kg</span>' : ''}</div>`).join('')}</div>
+    <div class="grid2" style="gap:10px">${goals.map(g => `<div style="background:${g[6]};border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="row">${ring(56, 23, 8, [{pct:g[5], color:g[7], track:'#fff'}], `<b style="font-size:13px">${Math.round(Math.max(0, Math.min(1, g[5])) * 100)}%</b>`)}<span style="display:flex;flex-direction:column"><b style="font-size:14px;line-height:1.25">${g[0]}</b><span class="small" style="font-size:11px">${g[1]}</span></span></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:#fff;border-radius:14px;padding:8px 2px">${[['Start', g[2]], ['Now', g[3]], ['Goal', g[4]]].map(([l, v], i) => `<span style="display:flex;flex-direction:column"><span style="font-size:10.5px;font-weight:700;color:#5E5E66">${l}</span><b style="font-size:13px;${i === 1 ? 'color:' + g[7] : ''}">${g[8] && v !== '–' ? pk(v, true) : v}</b></span>`).join('')}</div></div>`).join('')}</div>
     <button class="pill" data-act="measSheet">Log split or toe-touch</button>
   </section>
   <section class="card" style="border-radius:20px;gap:14px" aria-label="This week">
@@ -1002,10 +1006,10 @@ function renderProgress() {
     ${P.list.length ? P.list.map(p => `<div style="background:#fff;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px"><div class="row" style="gap:6px;flex-wrap:wrap"><span style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:99px;background:${p.fromBg}">${p.from}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:99px;background:${p.toBg}">${p.to}</span></div><p style="font-size:15px;font-weight:700">${p.text}</p>${p.bars.map(b => `<div style="display:grid;grid-template-columns:104px minmax(0,1fr) 52px;gap:8px;align-items:center"><span class="small" style="font-weight:600">${b[0]}</span>${bar(b[1] / p.max, b[2])}<b style="font-size:12px;text-align:right">${b[1].toFixed(1)}${p.unit === '/5' ? '/5' : ''}</b></div>`).join('')}</div>`).join('') + `<div style="background:#5B4BA6;border-radius:20px;padding:14px;color:#fff"><b style="font-size:12px;color:#E4DEFA">One change for next week</b><p style="font-size:15px;font-weight:700">${CHANGE[P.list[0].from]}</p></div>` : `<div style="background:#fff;border-radius:20px;padding:14px"><p class="t15">Patterns appear after about 2 weeks of evening check-ins.</p><p class="small" style="font-weight:500;margin-top:4px">We'll look at sleep → energy, cycle → cravings, stress → eating, gym days → mood and water timing → energy. ${P.n ? P.n + ' check-ins so far.' : ''}</p></div>`}
     <p class="small" style="color:#463E66">These show connections in your data, not proven causes.</p>
   </section>
-  <section class="card" style="border-radius:20px" aria-label="Weight trend" ${nowW ? 'data-peek data-act="peek"' : ''}>
-    <div class="between"><h2>Weight · weekly average</h2><span class="peekhint">${nowW ? 'Tap to show kg' : ''}</span></div>
+  <section class="card" style="border-radius:20px" aria-label="Weight trend">
+    <div class="between"><h2>Weight · weekly average</h2></div>
     <p style="font-size:28px;font-weight:800">${!nowW ? 'No weigh-ins yet' : sw && Math.abs(nowW - sw) >= 0.05 ? `${(nowW - sw) < 0 ? '−' : '+'}${Math.abs(nowW - sw).toFixed(1)} kg <span style="font-size:14px;color:#4A5226">since start</span>` : `Holding steady <span style="font-size:14px;color:#4A5226">since start</span>`}</p>
-    ${nowW ? `<p class="small">Now <b class="pk">${nowW.toFixed(1)} kg</b>${w1 ? ` · Goal <b class="pk">${w1} kg</b>` : ''}</p>` : ''}
+    ${nowW ? `<p class="small">Now <b>${pk(nowW.toFixed(1) + ' kg')}</b>${w1 ? ` · Goal <b>${pk(w1 + ' kg')}</b>` : ''}</p>` : ''}
     ${chart}
     <div class="row small" style="gap:16px"><span class="row" style="gap:6px"><i style="width:16px;height:3px;background:#4F7FCC"></i>Your average</span><span class="row" style="gap:6px"><i style="width:16px;border-top:2px dashed #A99BE8"></i>Target pace</span></div>
   </section>
@@ -1057,7 +1061,7 @@ function renderSettings() {
   ${st.waterOverride || st.stepsOverride || st.bedOverride || st.carbs || st.fat ? `<button class="pill" style="margin-top:8px" data-act="resetTargets">Back to the plan's targets</button>` : ''}
   </section>
   <section class="tile" style="background:var(--greenG)"><div class="between"><span class="chip">Goals &amp; dates</span><button class="pill" style="min-height:40px;border:none" data-act="goalsSheet">Edit</button></div>
-  <div class="grid2" style="gap:8px">${[['Plan start', G().start ? short(G().start) : 'Not set'], ['Weight goal', G().weight1 ? (G().date1 ? short(G().date1) + ' · ' : '') + '<span class="pk">' + G().weight1 + ' kg</span>' : 'Not set', true], ['Front split', G().split ? short(G().split) : 'Not set'], [G().tripName || 'Trip', G().trip ? short(G().trip) : 'Not set']].map(([a, b, h]) => `<div ${h && G().weight1 ? 'data-peek data-act="peek"' : ''} style="background:#fff;border-radius:16px;padding:10px 12px"><span class="small" style="color:#4A5226">${esc(a)}</span><div style="font-weight:800">${h ? b : esc(b)}</div></div>`).join('')}</div></section>
+  <div class="grid2" style="gap:8px">${[['Plan start', G().start ? short(G().start) : 'Not set'], ['Weight goal', G().weight1 ? (G().date1 ? short(G().date1) + ' · ' : '') + pk(G().weight1 + ' kg') : 'Not set', true], ['Front split', G().split ? short(G().split) : 'Not set'], [G().tripName || 'Trip', G().trip ? short(G().trip) : 'Not set']].map(([a, b, h]) => `<div style="background:#fff;border-radius:16px;padding:10px 12px"><span class="small" style="color:#4A5226">${esc(a)}</span><div style="font-weight:800">${h ? b : esc(b)}</div></div>`).join('')}</div></section>
   <section class="tile" style="background:var(--lavG)"><div class="between"><span class="chip">Gym days</span><span class="small" style="color:#463E66">${st.gym.length} days a week</span></div>
   <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(k => `<button aria-pressed="${st.gym.includes(k)}" style="min-height:48px;border-radius:14px;border:none;font-weight:800;font-size:13px;background:${st.gym.includes(k) ? '#5B4BA6' : '#fff'};color:${st.gym.includes(k) ? '#fff' : '#26262B'}" data-act="gym" data-arg="${k}">${k}</button>`).join('')}</div>
   <p class="small" style="color:#463E66">Sessions rotate Lower A, Upper A, Lower B, Upper B. Weeks 1–2 use your first 3 days.</p></section>
@@ -1128,7 +1132,7 @@ function render() {
 /* ---------- actions ---------- */
 const now = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const ACT = {
-  peek: (a, ev) => { const el = ev.target.closest('[data-peek]'); if (!el) return; el.classList.toggle('on'); clearTimeout(el._pk); if (el.classList.contains('on')) el._pk = setTimeout(() => el.classList.remove('on'), 6000); },
+  peek: () => { const on = document.body.classList.toggle('showkg'); try { localStorage.setItem('wellness.showKg', on ? '1' : '0'); } catch (e) {} },
   tab: a => { tab = a; if (a !== 'workout') pickedSession = null; window.scrollTo(0, 0); render(); },
   shiftDay: a => { const n = addDays(viewDate, Number(a)); if (n <= todayStr()) { viewDate = n; render(); } },
   water: a => { const d = day(viewDate); d.water.push({ml:Number(a), t:viewDate === todayStr() ? now() : '12:00'}); saveDay(viewDate); const wt = waterTotal(d), g = waterGoal(viewDate); if (wt >= g && wt - Number(a) < g) toast('Water goal reached! 💧'); render(); },
