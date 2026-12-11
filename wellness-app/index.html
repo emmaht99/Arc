@@ -86,11 +86,6 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:70
 label.f input,label.f textarea{min-height:48px;border-radius:14px;border:1.5px solid #E2DFD7;background:#fff;padding:10px 12px;font-size:16px;font-weight:600;color:var(--ink)}
 .anim{position:relative;border-radius:16px;height:260px;overflow:hidden}
 .anim img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.wa{animation:wA 2.4s infinite}.wb{animation:wB 2.4s infinite}.wc{animation:wC 2.4s infinite}
-@keyframes wA{0%,30%{opacity:1}36%,94%{opacity:0}100%{opacity:1}}
-@keyframes wB{0%,30%{opacity:0}36%,63%{opacity:1}69%,100%{opacity:0}}
-@keyframes wC{0%,63%{opacity:0}69%,94%{opacity:1}100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.wa,.wb,.wc{animation:none}.wb,.wc{opacity:0}}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 92px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:999px;font-size:14px;font-weight:700;z-index:40;max-width:90vw;text-align:center}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .cal div{height:48px;border-radius:12px;padding:4px 5px;display:flex;flex-direction:column;justify-content:space-between;border:2px solid transparent;font-size:12px;font-weight:800}
@@ -359,7 +354,10 @@ function ring(size, r, sw, parts, center) {
 const bar = (pct, color, track) => `<div class="bar" style="${track ? 'background:' + track : ''}"><i style="width:${Math.round(Math.max(0, Math.min(1, pct)) * 100)}%;background:${color}"></i></div>`;
 const chk = (on, color) => `<span class="check ${on ? 'on' : ''}" style="color:${color}">${CHECK}</span>`;
 function toast(msg) { const t = document.getElementById('toast'); t.innerHTML = `<div class="toast" role="status">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => t.innerHTML = '', 2600); }
-function frames(slug, bg, h) { return slug ? `<div class="anim" style="background:${bg};height:${h || 260}px"><img class="wa" src="frames/${slug}/frame-1.svg" alt=""><img class="wb" src="frames/${slug}/frame-2.svg" alt=""><img class="wc" src="frames/${slug}/frame-3.svg" alt=""></div>` : ''; }
+const FR = {};
+function frameSrcs(slug) { if (!FR[slug]) FR[slug] = [1, 2, 3].map(n => { const im = new Image(); im.src = `frames/${slug}/frame-${n}.svg`; if (im.decode) im.decode().catch(() => {}); return im.src; }); return FR[slug]; }
+function frames(slug, bg, h) { if (!slug) return ''; const f = frameSrcs(slug); return `<div class="anim" style="background:${bg};height:${h || 260}px"><img data-frames="${slug}" data-i="0" src="${f[0]}" alt=""></div>`; }
+setInterval(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; document.querySelectorAll('img[data-frames]').forEach(im => { const f = frameSrcs(im.dataset.frames), i = (Number(im.dataset.i) + 1) % f.length; im.dataset.i = i; im.src = f[i]; }); }, 800);
 function openSheet(html) { document.getElementById('sheet').innerHTML = `<div class="sheetbg" data-act="closeSheetBg"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; }
 function closeSheet() { stopScan(); document.getElementById('sheet').innerHTML = ''; tutorial = null; }
 
