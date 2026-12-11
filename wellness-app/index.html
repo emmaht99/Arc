@@ -805,13 +805,23 @@ function bodySvg(side, levels) {
   return `<svg viewBox="${side === 'front' ? '0 0 650 1450' : '823 0 650 1450'}" style="width:100%;height:auto;max-height:320px" role="img" aria-label="${side === 'front' ? 'Front' : 'Back'} of body, worked muscles highlighted">${paths}</svg>`;
 }
 let BODY = null;
+function weekMuscles(s) {
+  const mon = mondayOf(s), cnt = {}; let n = 0;
+  for (let i = 0; i < 7; i++) { const d = S.days[addDays(mon, i)]; if (!d || !d.workout || !d.workout.sets) continue; Object.entries(d.workout.sets).forEach(([k, v]) => { if (!v.done) return; const e = exById(k.split(':')[0]); if (!e) return; n++; e.muscles.forEach(m => { cnt[m] = (cnt[m] || 0) + 1; }); }); }
+  const lv = {}; Object.entries(cnt).forEach(([m, c]) => { lv[m] = c >= 4 ? 2 : 1; });
+  return `<section class="tile" style="background:var(--lavG);border-radius:20px" aria-label="Muscles this week">
+    <div class="between"><span class="chip">Muscles this week</span><span class="small" style="color:#463E66">${n} sets since Monday</span></div>
+    <div class="grid2" style="background:#FBFAF6;border-radius:16px;padding:12px 6px 8px;gap:4px"><figure style="margin:0;text-align:center">${bodySvg('front', lv)}<figcaption class="small">Front</figcaption></figure><figure style="margin:0;text-align:center">${bodySvg('back', lv)}<figcaption class="small">Back</figcaption></figure></div>
+    <div class="row small" style="justify-content:center;gap:14px;color:#463E66"><span class="row" style="gap:6px"><i style="width:12px;height:12px;border-radius:4px;background:#5B4BA6"></i>4+ sets</span><span class="row" style="gap:6px"><i style="width:12px;height:12px;border-radius:4px;background:#A99BE8"></i>1–3 sets</span><span class="row" style="gap:6px"><i style="width:12px;height:12px;border-radius:4px;background:#E3DFD6"></i>Not yet</span></div>
+  </section>`;
+}
 function wkState(s, code) { const d = day(s); if (!d.workout || d.workout.session !== code) { if (!d.workout || !workoutSets(d)) d.workout = {session:code, sets:{}, warm:{}, stretch:{}, walkMin:walkGoal(s), walkDone:false, sauna:false, open:{}, finished:false}; } return d.workout; }
 let pickedSession = null;
 function renderWorkout() {
   const s = viewDate, gym = isGymDay(s);
   const code = pickedSession || sessionFor(s) || 'LA';
   if (!gym && !pickedSession) {
-    app.innerHTML = `<div class="stack"><header><p class="sub">${nice(s)}</p><h1>Rest day</h1></header>
+    app.innerHTML = `<div class="stack"><header><p class="sub">${nice(s)}</p><h1>Rest day</h1></header>${weekMuscles(s)}
     <section class="tile" style="background:var(--lavG)"><p class="t15">Rest is where you get stronger. A walk and your stretches are today's plan.</p><button class="btn small" style="background:#5B4BA6" data-act="tab" data-arg="routines">Open routines</button></section>
     <section class="card"><h2>Do a session anyway</h2>${SESSION_ORDER.map(c => `<button class="listbtn" data-act="pickSession" data-arg="${c}"><span class="round" style="width:40px;height:40px;background:var(--lavG);font-weight:800">${c}</span><span class="t15">${SESSIONS[c].name}</span></button>`).join('')}</section></div>`;
     return;
@@ -862,7 +872,8 @@ function renderWorkout() {
   <header class="between" style="align-items:flex-end"><div><p class="sub">${nice(s)} · Week ${weekOf(s)}</p><h1>${SESSIONS[code].name}</h1></div>${pickedSession || !gym ? '' : `<button class="pill" data-act="sessionMenu">Switch</button>`}</header>
   ${lighterWeek(s) ? `<p class="small" style="background:var(--greenG);padding:10px 14px;border-radius:16px;color:#26262B">Lighter week: 2 sets and moderate weights. Fresh legs for what's next.</p>` : ''}
   ${ph && ph.key === 'pms' && S.settings.prefs.pms ? `<p class="small" style="background:var(--pinkG);padding:10px 14px;border-radius:16px;color:#6E2443">Hold-steady week: fewer sets or lighter weights still count as a full win.</p>` : ''}
-  <section class="tile" style="background:var(--lavG);border-radius:20px" aria-label="Session progress">
+  ${weekMuscles(s)}
+  <section class="card" style="border-radius:20px" aria-label="Session progress">
     <div class="between"><b>${done} of ${total} sets</b><span class="small" style="color:#463E66">${exDone} of ${list.filter(e => !e.optional).length} exercises</span></div>
     ${bar(total ? done / total : 0, '#5B4BA6', '#F1EDFC')}
   </section>
@@ -1029,9 +1040,6 @@ function renderProgress() {
   const groups = [['Legs', ['quads','hamstrings','calves','adductors'], '#5B4BA6'], ['Glutes', ['glutes'], '#7C6CC4'], ['Back', ['back','lowerBack','traps'], '#4F7FCC'], ['Chest', ['chest'], '#7FA6E0'], ['Shoulders & arms', ['shoulders','arms','forearms'], '#9DB53A'], ['Core', ['core'], '#B8436F']];
   const gv = groups.map(() => 0);
   for (let i = 0; i < 7; i++) { const s = addDays(mon, i), d = S.days[s]; if (!d || !d.workout || !d.workout.sets) continue; const code = d.workout.session; Object.entries(d.workout.sets).forEach(([k, v]) => { if (!v.done) return; const e = exById(k.split(':')[0]); if (!e) return; groups.forEach((g, gi) => { if (e.muscles.some(m => g[1].includes(m))) gv[gi]++; }); }); }
-  const wkCount = {}; let weekSets = 0;
-  for (let i = 0; i < 7; i++) { const d = S.days[addDays(mon, i)]; if (!d || !d.workout || !d.workout.sets) continue; Object.entries(d.workout.sets).forEach(([k, v]) => { if (!v.done) return; const e = exById(k.split(':')[0]); if (!e) return; weekSets++; e.muscles.forEach(m => { wkCount[m] = (wkCount[m] || 0) + 1; }); }); }
-  const wkLevels = {}; Object.entries(wkCount).forEach(([m, n]) => { wkLevels[m] = n >= 4 ? 2 : 1; });
   const maxV = Math.max(4, ...gv), cx = 160, cy = 140;
   const radial = `<svg viewBox="0 0 320 290" style="width:100%;height:auto" role="img" aria-label="Sets this week by muscle group: ${groups.map((g, i) => g[0] + ' ' + gv[i]).join(', ')}"><circle cx="${cx}" cy="${cy}" r="30" fill="#F6F4EF"/><circle cx="${cx}" cy="${cy}" r="108" fill="none" stroke="#F1EFE9"/>${groups.map((g, i) => { const a0 = (-90 + i * 60 + 3) * Math.PI / 180, a1 = (-90 + (i + 1) * 60 - 3) * Math.PI / 180, r0 = 32, r1 = r0 + Math.max(2, gv[i] / maxV * 76); const P = (r, a) => [(cx + r * Math.cos(a)).toFixed(1), (cy + r * Math.sin(a)).toFixed(1)]; const [x1, y1] = P(r0, a0), [x2, y2] = P(r1, a0), [x3, y3] = P(r1, a1), [x4, y4] = P(r0, a1), am = (a0 + a1) / 2, [lx, ly] = P(124, am); return `<path d="M${x1} ${y1}L${x2} ${y2}A${r1} ${r1} 0 0 1 ${x3} ${y3}L${x4} ${y4}A${r0} ${r0} 0 0 0 ${x1} ${y1}Z" fill="${g[2]}"/><text x="${lx}" y="${Number(ly) - 2}" font-size="12" font-weight="800" fill="#26262B" text-anchor="middle">${gv[i]} sets</text><text x="${lx}" y="${Number(ly) + 12}" font-size="11" font-weight="600" fill="#4E4E56" text-anchor="middle">${g[0]}</text>`; }).join('')}</svg>`;
   const daysToSplit = g.split ? diffDays(t, g.split) : null;
@@ -1075,11 +1083,7 @@ function renderProgress() {
     <div class="cal">${cal}</div>
     <div class="grid2 small" style="gap:6px 12px">${MOODS.map(m => `<span class="row" style="gap:8px"><i style="width:14px;height:14px;border-radius:4px;background:${m.bg}"></i>${m.label}</span>`).join('')}<span class="row" style="gap:8px"><i style="width:14px;height:14px;border-radius:4px;border:2px solid #B8436F"></i>Period</span><span class="row" style="gap:8px"><i style="width:8px;height:8px;border-radius:9px;background:#26262B;margin:0 3px"></i>Workout</span></div>
   </section>
-  <section class="card" style="border-radius:20px" aria-label="Muscles this week"><div class="between"><h2>Muscles this week</h2><span class="small">${weekSets} sets</span></div>
-    <div class="grid2" style="background:#FBFAF6;border-radius:16px;padding:12px 6px 8px;gap:4px"><figure style="margin:0;text-align:center">${bodySvg('front', wkLevels)}<figcaption class="small">Front</figcaption></figure><figure style="margin:0;text-align:center">${bodySvg('back', wkLevels)}<figcaption class="small">Back</figcaption></figure></div>
-    <div class="row small" style="justify-content:center;gap:14px"><span class="row" style="gap:6px"><i style="width:12px;height:12px;border-radius:4px;background:#5B4BA6"></i>4+ sets</span><span class="row" style="gap:6px"><i style="width:12px;height:12px;border-radius:4px;background:#A99BE8"></i>1–3 sets</span><span class="row" style="gap:6px"><i style="width:12px;height:12px;border-radius:4px;background:#E3DFD6"></i>Not yet</span></div>
-    <div class="grid2 small" style="gap:4px 12px">${groups.map((g, i) => `<span class="between"><span>${g[0]}</span><b>${gv[i]}</b></span>`).join('')}</div>
-  </section>
+  <section class="card" style="border-radius:20px" aria-label="Sets by muscle group"><div class="between"><h2>Sets by muscle group</h2><span class="small">This week</span></div>${radial}</section>
   <section class="tile" style="background:var(--pinkG);border-radius:18px" aria-label="Front split">
     <div class="between"><span class="chip">Front split${g.split ? ' · ' + short(g.split) : ''}</span><span class="small" style="color:#6E2443">${daysToSplit == null ? 'Set a date in Settings' : daysToSplit > 0 ? daysToSplit + ' days to go' : 'Today!'}</span></div>
     <p style="font-size:24px;font-weight:800">${split ? split.last + ' cm' : 'Not measured yet'} ${split ? `<span style="font-size:14px;color:#6E2443">from the floor · was ${split.first}</span>` : ''}</p>
@@ -1393,7 +1397,7 @@ function importFromURL() {
 }
 
 /* ---------- boot ---------- */
-fetch('bodymap.json').then(r => r.json()).then(b => { BODY = b; if (tab === 'progress') { const y = window.scrollY; render(); window.scrollTo(0, y); } }).catch(() => {});
+fetch('bodymap.json').then(r => r.json()).then(b => { BODY = b; if (tab === 'workout') { const y = window.scrollY; render(); window.scrollTo(0, y); } }).catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && viewDate > todayStr()) viewDate = todayStr(); if (!document.hidden && tab === 'today') render(); });
 importFromURL();
 render();
