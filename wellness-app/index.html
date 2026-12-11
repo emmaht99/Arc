@@ -379,6 +379,7 @@ function renderToday() {
     <div><p class="sub">${isToday ? 'Today' : 'Looking back'}</p><h1>${nice(s)}</h1></div>
     <div class="row" style="gap:6px"><button class="round" style="width:44px;height:44px;border:1.5px solid #CFCDC6;background:#fff" data-act="shiftDay" data-arg="-1" aria-label="Previous day"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><button class="round" style="width:44px;height:44px;border:1.5px solid #CFCDC6;background:#fff;${isToday ? 'opacity:.35' : ''}" data-act="shiftDay" data-arg="1" aria-label="Next day" ${isToday ? 'disabled' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
   </header>
+  ${briefCard(s)}
   <section class="card" style="border-radius:20px;align-items:center;padding:20px 16px 16px" aria-label="Today's progress">
     <div class="between" style="align-self:stretch"><span class="chip" style="background:#F2F0EA">${dayN >= 1 ? 'Week ' + week + ' · Day ' + dayN : 'Before day 1'}</span>${cycleChip}</div>
     ${ring(220, 96, 18, [{pct:sc.pct, color:'#5B4BA6'}, {pct:wt / wg, color:'#4F7FCC'}, {pct:pr / S.settings.protein, color:'#9DB53A'}], `<b style="font-size:28px;font-weight:800">${Math.round(sc.pct * 100)}%</b><span class="small">today</span>`)}
@@ -431,7 +432,7 @@ function renderToday() {
     </section>
     <section class="card" aria-label="Check-ins" style="gap:8px">
       <span class="small" style="font-size:13px">Check-ins</span>
-      <button class="listbtn" style="border-top:none;min-height:44px" data-act="amSheet">${chk(d.am.done, 'var(--lavD)')}<span style="display:flex;flex-direction:column"><span class="t15" style="font-size:14px">Morning</span><span class="small">${d.am.done ? (d.am.sleepH ? d.am.sleepH + ' h sleep' : 'Done') + (d.am.weight ? ' · ' + d.am.weight + ' kg' : '') : 'Sleep, weight'}</span></span></button>
+      <button class="listbtn" style="border-top:none;min-height:44px" data-act="amSheet">${chk(d.am.done, 'var(--lavD)')}<span style="display:flex;flex-direction:column"><span class="t15" style="font-size:14px">Morning</span><span class="small">${d.am.done ? (d.am.sleepH ? d.am.sleepH + ' h sleep' : 'Done') + (d.am.weight ? ' · weight ' + pk(d.am.weight + ' kg', true) : '') : 'Sleep, weight'}</span></span></button>
       <button class="listbtn" style="min-height:44px" data-act="pmSheet">${chk(d.pm.done, 'var(--lavD)')}<span style="display:flex;flex-direction:column"><span class="t15" style="font-size:14px">Evening</span><span class="small">${d.pm.done ? 'Energy ' + d.pm.energy + ' · ' + (MOODS.find(m => m.id === d.pm.mood) || {label:''}).label : 'Energy, mood, stress'}</span></span></button>
     </section>
   </div>
@@ -445,6 +446,61 @@ function renderToday() {
   </div>`;
 }
 
+
+/* ---------- morning brief ---------- */
+function morningBrief(t) {
+  const past = []; for (let i = 1; i <= 7; i++) { const k = addDays(t, -i); if (k >= startD() && S.days[k]) past.push(k); }
+  const y = addDays(t, -1), yd = S.days[y], has = x => x && (x.water && x.water.length || MEALS.some(m => x.meals && x.meals[m.id] && x.meals[m.id].status) || x.steps || workoutDone(x) || Object.keys(x.routines || {}).length);
+  const logged = past.filter(k => has(S.days[k]));
+  const items = []; // [priority, colour, title, action]
+  const gym = isGymDay(t), code = sessionFor(t), ph = phase(cycleDay(t));
+  // workout
+  const missed = past.filter(k => isGymDay(k) && !workoutDone(S.days[k])).sort().reverse()[0];
+  if (gym) items.push([missed && missed >= addDays(t, -3) ? 8 : 5, '#5B4BA6', 'Gym day: ' + SESSIONS[code].name, missed && missed >= addDays(t, -3) ? 'Last session was skipped, no catch-up needed. Just do today\'s, it counts fully.' + (lighterWeek(t) ? ' Lighter week.' : '') : (lighterWeek(t) ? 'Lighter week, so 2 sets each is a full win.' : 'About 45–60 min. Pack your bag the night before if you can.')]);
+  else items.push([2, '#5B4BA6', 'Rest day', 'A walk and your stretches are the whole job today.']);
+  if (logged.length) {
+    // water
+    const wHit = logged.filter(k => waterTotal(S.days[k]) >= waterGoal(k)).length;
+    const yW = yd ? waterTotal(day(y)) : 0;
+    if (wHit < logged.length) items.push([yW < waterGoal(y) ? 7 : 4, '#4F7FCC', 'Water: ' + wHit + ' of the last ' + logged.length + ' days on goal', 'Finish one ' + fmtL(S.settings.bottle) + ' bottle before lunch at 11:00, then refill it.']);
+    else if (wHit >= 2) items.push([1, '#4F7FCC', 'Water on goal ' + wHit + ' days in a row', 'Keep it going: same bottle before lunch.']);
+    // protein
+    const pDays = logged.filter(k => MEALS.some(m => S.days[k].meals[m.id] && S.days[k].meals[m.id].status));
+    if (pDays.length) {
+      const avgP = Math.round(pDays.reduce((a, k) => a + protein(day(k)), 0) / pDays.length), gap = S.settings.protein - avgP;
+      const top = myFoods().filter(f => f.p >= 15).sort((a, b) => b.p - a.p)[0];
+      if (gap >= 8) items.push([6 + Math.min(3, gap / 10), '#9DB53A', 'Protein averages ' + avgP + ' g, goal ' + S.settings.protein + ' g', 'Make the 15:00 snack a protein one' + (top ? ', like ' + top.n.toLowerCase() + ' (' + top.p + ' g)' : ' (skyr, cottage cheese or a shake)') + '.']);
+    }
+    // food balance yesterday
+    const R = yd ? offTrack(y, day(y)) : null, fx = R && R.out.find(o => o[0] !== 'p');
+    if (fx) items.push([5, '#C9822F', 'Yesterday: ' + fx[1].charAt(0).toLowerCase() + fx[1].slice(1), fx[0] === 'k' && /less/.test(fx[1]) ? 'Eat all your planned meals today, especially lunch and the snack.' : fx[0] === 'c' && /low/.test(fx[1]) ? 'Add a carb at breakfast or lunch, like bread, oats or rice.' : fx[0] === 'f' && /low/.test(fx[1]) ? 'Add a little fat, like avocado, nuts or olive oil.' : 'Fill half the plate with veg at dinner and keep the treat small.']);
+    // steps
+    const sDays = logged.filter(k => S.days[k].steps);
+    if (sDays.length) { const avgS = Math.round(sDays.reduce((a, k) => a + S.days[k].steps, 0) / sDays.length / 100) * 100, g = stepsGoal(t);
+      if (avgS < g * 0.9) items.push([4 + (g - avgS) / 2000, '#C9822F', 'Steps average ' + avgS.toLocaleString('en-US') + ', goal ' + g.toLocaleString('en-US'), 'A ' + Math.min(30, Math.max(10, Math.round((g - avgS) / 100 / 5) * 5)) + '-minute walk after lunch closes most of the gap.']); }
+    // stretching
+    const st = logged.reduce((a, k) => a + ['morning','after','evening'].filter(r => S.days[k].routines[r]).length, 0), stMax = logged.length * 3;
+    if (st < stMax * 0.5) items.push([3.5, '#B8436F', 'Stretching ' + st + ' of ' + stMax + ' routines', 'Pick just one today. The morning one takes 5 minutes.']);
+    // sleep
+    const lo = logged.filter(k => S.days[k].habits && S.days[k].habits.windDown).length, td = S.days[t], sl = td && td.am && Number(td.am.sleepH);
+    if ((sl && sl < 7) || lo < logged.length / 2) items.push([sl && sl < 6.5 ? 7.5 : 4.5, '#463E66', sl && sl < 7 ? 'Only ' + sl + ' h sleep last night' : 'Lights out on time ' + lo + ' of ' + logged.length + ' nights', 'Phone on the charger at ' + addMin(bedTime(t), -30) + ', lights out ' + bedTime(t) + '.' + (sl && sl < 6.5 && gym ? ' Fine to go a bit lighter in the gym.' : '')]);
+  }
+  if (ph && ph.key === 'pms' && S.settings.prefs.pms) items.push([6.5, '#B8436F', 'Hold-steady week', 'A bit more food is planned in. Cravings are normal, have the planned treat.']);
+  items.sort((a, b) => b[0] - a[0]);
+  return {items:items.slice(0, 4), n:logged.length};
+}
+function addMin(hhmm, m) { const [h, mm] = hhmm.split(':').map(Number); const x = ((h * 60 + mm + m) % 1440 + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); }
+function briefCard(s) {
+  if (s !== todayStr()) return ''; const d = day(s); if (d.brief && d.brief.seen) return '';
+  const B = morningBrief(s), h = new Date().getHours();
+  return `<section class="card" style="border-radius:20px;gap:12px;background:linear-gradient(160deg,#FFFFFF 0%,#F7F2FD 100%)" aria-label="Morning plan">
+    <div class="between"><span class="chip" style="background:var(--lavG)">${h < 12 ? 'Good morning' : 'Your plan today'}</span><span class="small">${B.n ? 'Based on the last ' + B.n + ' day' + (B.n > 1 ? 's' : '') : 'Day one'}</span></div>
+    <h2 style="font-size:19px">To stay on track today</h2>
+    ${B.n ? '' : '<p class="small" style="font-weight:500">After a day or two of logging, this will use your own days to pick what matters most.</p>'}
+    <div style="display:flex;flex-direction:column;gap:10px">${B.items.map(it => `<div class="row" style="align-items:flex-start;gap:10px"><i style="flex:none;width:10px;height:10px;border-radius:9px;background:${it[1]};margin-top:6px"></i><span style="display:flex;flex-direction:column"><b style="font-size:14px">${esc(it[2])}</b><span style="font-size:14px;color:var(--soft)">${esc(it[3])}</span></span></div>`).join('')}</div>
+    <button class="btn" data-act="briefSeen">Got it</button>
+  </section>`;
+}
 
 /* ---------- macros + daily summary ---------- */
 function macroCard(s, d) {
@@ -464,7 +520,7 @@ function offTrack(s, d) {
   if (M.k > K * 1.1) out.push(['k', 'Portions a bit bigger than your plan overall']); else if (full && M.k < K * 0.75 && M.missing === 0) out.push(['k', 'You ate quite a bit less than planned. Make sure you eat enough to recover']);
   return {M, out};
 }
-function summaryDay() { const t = todayStr(), h = new Date().getHours(); if (viewDate !== t) return viewDate; if (h >= 19) return t; const y = addDays(t, -1), yd = S.days[y]; return yd && !(yd.summary && yd.summary.seen) && MEALS.some(m => yd.meals && yd.meals[m.id] && yd.meals[m.id].status) ? y : null; }
+function summaryDay() { const t = todayStr(), h = new Date().getHours(); if (viewDate !== t) return viewDate; return h >= 19 ? t : null; }
 function summaryCard() {
   const s = summaryDay(); if (!s) return ''; const d = day(s), R = offTrack(s, d); if (!R) return '';
   const label = s === todayStr() ? 'Today' : s === addDays(todayStr(), -1) ? 'Yesterday' : nice(s).split(' ').slice(0, 1).join(' ');
@@ -1168,6 +1224,7 @@ const ACT = {
   scanAgain: () => { SC.prod = null; SC.err = ''; SC.code = ''; scanSheet(); },
   scanAdd: () => { const P = SC.prod; if (!P || P.p100 == null) return; const g = Math.max(1, Math.round(SC.grams)), p = Math.round(P.p100 * g / 100), n = (P.name + ' (' + g + ' g)').replace(/[|,]/g, ' ').slice(0, 48); const x = P.c100 != null && P.f100 != null ? {c:Math.round(P.c100 * g / 100), f:Math.round(P.f100 * g / 100), k:Math.round((P.k100 || 0) * g / 100)} : null; mealAddItem(SC.id, n, p, x); remember(n, p, x); saveMeta(); const id = SC.id; mealSheet(id); render(); toast('Added ' + p + ' g protein'); },
   sumTips: a => sumTips(a),
+  briefSeen: () => { const d = day(todayStr()); d.brief = {seen:true}; saveDay(todayStr()); render(); },
   sumSeen: a => { const d = day(a); d.summary = Object.assign(d.summary || {}, {seen:true}); saveDay(a); render(); },
   fillMacros: () => fillMacros(),
   mealClear: a => { const d = day(viewDate); delete d.meals[a]; saveDay(viewDate); closeSheet(); render(); toast('Unchecked'); },
