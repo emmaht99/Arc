@@ -355,9 +355,10 @@ const bar = (pct, color, track) => `<div class="bar" style="${track ? 'backgroun
 const chk = (on, color) => `<span class="check ${on ? 'on' : ''}" style="color:${color}">${CHECK}</span>`;
 function toast(msg) { const t = document.getElementById('toast'); t.innerHTML = `<div class="toast" role="status">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => t.innerHTML = '', 2600); }
 const FR = {};
-function frameSrcs(slug) { if (!FR[slug]) FR[slug] = [1, 2, 3].map(n => { const im = new Image(); im.src = `frames/${slug}/frame-${n}.svg`; if (im.decode) im.decode().catch(() => {}); return im.src; }); return FR[slug]; }
-function frames(slug, bg, h) { if (!slug) return ''; const f = frameSrcs(slug); return `<div class="anim" style="background:${bg};height:${h || 260}px"><img data-frames="${slug}" data-i="0" src="${f[0]}" alt=""></div>`; }
-setInterval(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; document.querySelectorAll('img[data-frames]').forEach(im => { const f = frameSrcs(im.dataset.frames), i = (Number(im.dataset.i) + 1) % f.length; im.dataset.i = i; im.src = f[i]; }); }, 800);
+function frameImgs(slug) { if (!FR[slug]) FR[slug] = [1, 2, 3].map(n => { const im = new Image(); im.src = `frames/${slug}/frame-${n}.svg`; return im; }); return FR[slug]; }
+const frameOk = im => im.complete && im.naturalWidth > 0;
+function frames(slug, bg, h) { if (!slug) return ''; const f = frameImgs(slug); return `<div class="anim" style="background:${bg};height:${h || 260}px"><img data-frames="${slug}" data-i="0" src="${f[0].src}" alt=""></div>`; }
+setInterval(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; document.querySelectorAll('img[data-frames]').forEach(im => { const f = frameImgs(im.dataset.frames); let i = Number(im.dataset.i); for (let k = 1; k <= f.length; k++) { const n = (i + k) % f.length; if (frameOk(f[n])) { if (n !== i) { im.dataset.i = n; im.src = f[n].src; } return; } } }); }, 800);
 function openSheet(html) { document.getElementById('sheet').innerHTML = `<div class="sheetbg" data-act="closeSheetBg"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; }
 function closeSheet() { stopScan(); document.getElementById('sheet').innerHTML = ''; tutorial = null; }
 
