@@ -489,15 +489,73 @@ function morningBrief(t) {
   return {items:items.slice(0, 4), n:logged.length};
 }
 function addMin(hhmm, m) { const [h, mm] = hhmm.split(':').map(Number); const x = ((h * 60 + mm + m) % 1440 + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); }
+const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+const dur = n => n < 60 ? n + ' min' : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + n % 60 + ' min' : '');
+const hm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
+function briefPhase(now) { const m = now.getHours() * 60 + now.getMinutes(); return m < 660 ? 'morning' : m < 900 ? 'midday' : m < 1140 ? 'afternoon' : 'evening'; }
+/* rest of the day: what to do from now, based on what's logged so far */
+function restOfDay(t, now) {
+  const d = day(t), m = now.getHours() * 60 + now.getMinutes();
+  let bed = toMin(bedTime(t)); if (bed < 600) bed += 1440;
+  const items = []; let behind = 0;
+  const st = id => d.meals[id] && d.meals[id].status, logged = id => st(id) && st(id) !== 'skip';
+  // meals: due-by times
+  const due = {breakfast:630, lunch:810, snack:990, dinner:1200};
+  const missed = ['breakfast', 'lunch', 'snack'].filter(id => !logged(id) && (m > due[id] || st(id) === 'skip'));
+  const target = S.settings.protein, have = protein(d), left = Math.max(0, target - have);
+  const slots = [];
+  if (missed.some(id => id !== 'snack') && m < 1230) slots.push(['now', 'a proper meal now', 32]);
+  if (!logged('snack') && st('snack') !== 'skip' && m < 1080 && !slots.length) slots.push(['snack', m < 900 ? 'snack at 15:00' : 'snack now', 18]);
+  else if (!logged('snack') && m < 1050 && slots.length) slots.push(['snack', 'snack at ' + hm(Math.max(1020, m + 150)), 18]);
+  if (!logged('dinner') && m < 1290) slots.push(['dinner', 'dinner' + (m < 1080 ? ' around 18:30' : ' now'), 36]);
+  if (!logged('dinner') && m >= 1290 && m < bed - 60) slots.push(['dinner', 'late dinner or a protein snack', 36]);
+  else if (!logged('evening') && m < bed - 60) slots.push(['evening', 'evening snack', 10]);
+  if (left >= 8 && slots.length) {
+    const w = slots.reduce((a, x) => a + x[2], 0);
+    const parts = slots.map(x => [x[1], Math.max(10, Math.round(left * x[2] / w / 5) * 5)]).filter((x, k) => x[1] >= 10 || k < 2);
+    const late = missed.filter(id => id !== 'snack');
+    if (late.length) behind += 2;
+    items.push([9, '#9DB53A', late.length ? (late.join(' and ') + ' skipped, so let\'s catch up').replace(/^./, c => c.toUpperCase()) : 'Protein: ' + have + ' of ' + target + ' g so far',
+      (late.length ? 'Don\'t make up for it by eating less later. Still ' + left + ' g protein to go: ' : left + ' g to go: ') + parts.map(x => '~' + x[1] + ' g ' + x[0]).join(', ') + '.']);
+  } else if (left >= 8 && m >= bed - 60) items.push([6, '#9DB53A', 'Protein ' + left + ' g short today', 'Fine for one day. Tomorrow, start with a protein breakfast.']);
+  else if (left < 8 && have) items.push([1, '#9DB53A', 'Protein goal reached ✓', 'Nice. Just eat normally for the rest of the day.']);
+  // water vs pace (from 08:00 to an hour before bed)
+  const wg = waterGoal(t), wt = waterTotal(d), endW = bed - 60, start = 480;
+  const pace = Math.round(wg * Math.min(1, Math.max(0, (m - start) / (endW - start))) / 50) * 50, wl = wg - wt;
+  if (wl > 0) {
+    if (wt < pace - 250) { behind++; const hrs = Math.max(1, (endW - m) / 60), glasses = Math.ceil(Math.max(0, wl - 500) / 250);
+      items.push([7.5, '#4F7FCC', 'Water: ' + fmtL(wt) + ' of ' + fmtL(wg), m >= endW ? 'Have a glass now, then let it be for tonight.' : 'Drink 0.5 L now' + (glasses ? ', then a glass about every ' + dur(Math.max(20, Math.round(hrs * 60 / glasses / 15) * 15)) + ' until ' + hm(endW) : '') + '.']); }
+    else items.push([2, '#4F7FCC', 'Water on pace ✓', fmtL(wl) + ' left. Keep sipping, about a glass an hour.']);
+  } else items.push([1, '#4F7FCC', 'Water goal reached ✓', 'No need to force more.']);
+  // workout
+  if (isGymDay(t) && !workoutDone(d)) {
+    if (m < 1170) { behind++; items.push([8, '#5B4BA6', 'Gym still to do: ' + SESSIONS[sessionFor(t)].name, 'There\'s time. Aim to start by ' + (m < 1020 ? '18:00' : hm(Math.ceil((m + 30) / 15) * 15)) + '. Eat something small an hour before.']); }
+    else items.push([5, '#5B4BA6', 'Missed the gym today', 'No guilt. A 15-minute walk and your evening stretch still count. The plan continues next session.']);
+  } else if (workoutDone(d)) items.push([1.5, '#5B4BA6', 'Workout done ✓', 'Get protein in within a couple of hours.']);
+  // steps
+  const sg = stepsGoal(t), sp = d.steps || 0;
+  if (sp && sp < sg) { const pPace = sg * Math.min(1, Math.max(0, (m - start) / (1260 - start)));
+    if (sp < pPace - 800) { behind++; items.push([6, '#C9822F', 'Steps: ' + sp.toLocaleString('en-US') + ' of ' + sg.toLocaleString('en-US'), 'A ' + Math.min(40, Math.max(10, Math.round((sg - sp) / 100 / 5) * 5)) + '-minute walk ' + (m < 1080 ? 'before dinner' : 'after dinner') + ' gets you there.']); } }
+  else if (!sp && m >= 900) items.push([3, '#C9822F', 'Steps not checked yet', (isGymDay(t) ? '' : 'Rest day: a 20–30 min walk is plenty. ') + 'Paste from Health on the Steps tile to see where you are.']);
+  else if (sp >= sg) items.push([1, '#C9822F', 'Steps goal reached ✓', sp.toLocaleString('en-US') + ' steps today.']);
+  // stretching + wind-down in the evening
+  if (m >= 1140 && !d.routines.evening) items.push([4, '#B8436F', 'Evening stretch still to do', 'Do it while you wind down, it takes about 10 minutes.']);
+  if (m >= bed - 180) items.push([m >= bed - 60 ? 8.5 : 4.5, '#463E66', 'Wind down at ' + hm(bed - 30), 'Phone on the charger then, lights out ' + bedTime(t) + '. Tomorrow starts on time.']);
+  items.sort((a, b) => b[0] - a[0]);
+  return {items:items.slice(0, 4), behind};
+}
 function briefCard(s) {
-  if (s !== todayStr()) return ''; const d = day(s); if (d.brief && d.brief.seen) return '';
-  const B = morningBrief(s), h = new Date().getHours();
-  return `<section class="card" style="border-radius:20px;gap:12px;background:linear-gradient(160deg,#FFFFFF 0%,#F7F2FD 100%)" aria-label="Morning plan">
-    <div class="between"><span class="chip" style="background:var(--lavG)">${h < 12 ? 'Good morning' : 'Your plan today'}</span><span class="small">${B.n ? 'Based on the last ' + B.n + ' day' + (B.n > 1 ? 's' : '') : 'Day one'}</span></div>
-    <h2 style="font-size:19px">To stay on track today</h2>
-    ${B.n ? '' : '<p class="small" style="font-weight:500">After a day or two of logging, this will use your own days to pick what matters most.</p>'}
+  if (s !== todayStr()) return ''; const d = day(s), now = new Date(), ph = briefPhase(now);
+  if (d.brief && (d.brief.seen === ph || (d.brief.seen === true && ph === 'morning'))) return '';
+  let B, chip, title, sub;
+  if (ph === 'morning') { B = morningBrief(s); chip = 'Good morning'; title = 'To stay on track today'; sub = B.n ? 'Based on the last ' + B.n + ' day' + (B.n > 1 ? 's' : '') : 'Day one'; }
+  else { B = restOfDay(s, now); chip = B.behind >= 3 ? 'Catch-up plan' : B.behind ? 'A little behind' : 'On track ✓'; title = ph === 'evening' ? 'For the rest of tonight' : 'For the rest of today'; sub = 'Updated ' + hm(now.getHours() * 60 + now.getMinutes()); }
+  return `<section class="card" style="border-radius:20px;gap:12px;background:linear-gradient(160deg,#FFFFFF 0%,#F7F2FD 100%)" aria-label="Plan for today">
+    <div class="between"><span class="chip" style="background:${ph !== 'morning' && !B.behind ? 'var(--greenG)' : 'var(--lavG)'}">${chip}</span><span class="small">${sub}</span></div>
+    <h2 style="font-size:19px">${title}</h2>
+    ${ph === 'morning' && !B.n ? '<p class="small" style="font-weight:500">After a day or two of logging, this will use your own days to pick what matters most.</p>' : ''}
     <div style="display:flex;flex-direction:column;gap:10px">${B.items.map(it => `<div class="row" style="align-items:flex-start;gap:10px"><i style="flex:none;width:10px;height:10px;border-radius:9px;background:${it[1]};margin-top:6px"></i><span style="display:flex;flex-direction:column"><b style="font-size:14px">${esc(it[2])}</b><span style="font-size:14px;color:var(--soft)">${esc(it[3])}</span></span></div>`).join('')}</div>
-    <button class="btn" data-act="briefSeen">Got it</button>
+    <button class="btn" data-act="briefSeen">Got it${ph === 'evening' ? '' : ', hide until ' + (ph === 'morning' ? '11:00' : ph === 'midday' ? '15:00' : '19:00')}</button>
   </section>`;
 }
 
@@ -1232,7 +1290,7 @@ const ACT = {
   scanAgain: () => { SC.prod = null; SC.err = ''; SC.code = ''; scanSheet(); },
   scanAdd: () => { const P = SC.prod; if (!P || P.p100 == null) return; const g = Math.max(1, Math.round(SC.grams)), p = Math.round(P.p100 * g / 100), n = (P.name + ' (' + g + ' g)').replace(/[|,]/g, ' ').slice(0, 48); const x = P.c100 != null && P.f100 != null ? {c:Math.round(P.c100 * g / 100), f:Math.round(P.f100 * g / 100), k:Math.round((P.k100 || 0) * g / 100)} : null; mealAddItem(SC.id, n, p, x); remember(n, p, x); saveMeta(); const id = SC.id; mealSheet(id); render(); toast('Added ' + p + ' g protein'); },
   sumTips: a => sumTips(a),
-  briefSeen: () => { const d = day(todayStr()); d.brief = {seen:true}; saveDay(todayStr()); render(); },
+  briefSeen: () => { const d = day(todayStr()); d.brief = {seen:briefPhase(new Date())}; saveDay(todayStr()); render(); },
   sumSeen: a => { const d = day(a); d.summary = Object.assign(d.summary || {}, {seen:true}); saveDay(a); render(); },
   fillMacros: () => fillMacros(),
   mealClear: a => { const d = day(viewDate); delete d.meals[a]; saveDay(viewDate); closeSheet(); render(); toast('Unchecked'); },
