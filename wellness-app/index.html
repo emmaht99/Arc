@@ -241,7 +241,7 @@ const ROUTINES = {
     ['Lizard lunge','45 sec per side',90,null,'Deep lunge, both hands inside your front foot, back knee down.'],
     ['Supported front split','2 × 30–60 sec per side',240,null,'Blocks or books under your hands, cushion under your hips. Max 4 out of 10.']]}
 };
-const DEFAULT_SETTINGS = {kcal:2000, protein:100, waterOverride:null, stepsOverride:null, bedOverride:null, gym:['Mo','Tu','Th','Fr'], glass:250, bottle:750, startWeight:null, prefs:{cycle:true, pms:true, minimum:true, weight:true}};
+const DEFAULT_SETTINGS = {kcal:2000, protein:120, waterOverride:null, stepsOverride:null, bedOverride:null, gym:['Mo','Tu','Th','Fr'], glass:250, bottle:750, startWeight:null, prefs:{cycle:true, pms:true, minimum:true, weight:true}};
 
 /* ---------- date helpers ---------- */
 const pad = n => (n < 10 ? '0' : '') + n;
@@ -271,6 +271,8 @@ function load() {
 S = load();
 const dirty = new Set();
 function persistLocal() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
+// 12 Dec: protein goal raised from 100 g to 120 g (once, only if still on the old default)
+if (!S.settings.prot120) { if (S.settings.protein === 100) S.settings.protein = 120; S.settings.prot120 = true; persistLocal(); }
 function touch(key) { S.updated[key] = Date.now(); dirty.add(key); persistLocal(); scheduleSync(); }
 function day(s) {
   if (!S.days[s]) S.days[s] = {water:[], meals:{}, routines:{}, steps:0, am:{}, pm:{}, habits:{}, workout:null};
@@ -308,6 +310,7 @@ function setsFor(e, s) { return (lighterWeek(s) && e.sets > 2) ? 2 : e.sets; }
 function waterTotal(d) { return d.water.reduce((a, b) => a + b.ml, 0); }
 function waterBy(d, hhmm) { return d.water.filter(w => w.t <= hhmm).reduce((a, b) => a + b.ml, 0); }
 const PLAN_P = MEALS.reduce((a, m) => a + m.protein, 0);
+const planP = m => Math.round(m.protein * S.settings.protein / PLAN_P);
 function macros(d, s) {
   const o = {p:protein(d), c:0, f:0, k:0, missing:0, est:0};
   MEALS.forEach(m => { const v = d.meals[m.id]; if (!v || !v.status || v.status === 'skip') return;
@@ -632,7 +635,7 @@ function foodUse() { S.settings.foodUse = S.settings.foodUse || {}; return S.set
 function mealRec(id) { const d = day(viewDate); return d.meals[id]; }
 function mealItemsText(v) { if (!v || !v.items || !v.items.length) return ''; return v.items.map(f => (f.q > 1 ? f.q + '× ' : '') + f.n).join(', '); }
 function mealSheet(id) {
-  const m = MEALS.find(x => x.id === id), d = day(viewDate), v = d.meals[id] || {status:null, protein:m.protein};
+  const m = MEALS.find(x => x.id === id), d = day(viewDate), v = d.meals[id] || {status:null, protein:planP(m)};
   const items = v.items || [];
   const use = foodUse();
   const mine = myFoods().map((f, i) => ({n:f.n, p:f.p, k:'c|' + i, u:use[f.n] || 0})).sort((a, b) => b.u - a.u);
@@ -655,7 +658,7 @@ function mealSheet(id) {
     <div class="addrow"><input id="fName" list="foodHints" placeholder="e.g. Pear" autocomplete="off" data-field="foodName"><input id="fProt" type="number" inputmode="numeric" min="0" max="150" placeholder="Protein g"><button class="pill" data-act="foodCustom" data-arg="${id}">Add</button></div>
     <datalist id="foodHints">${FOODS.filter(f => !myFoods().some(m => m.n === f[0])).map(f => `<option value="${esc(f[0])}">`).join('')}</datalist>
   </div>`}
-  <p class="small">Tap foods to log what you actually ate, protein adds up by itself. "On plan" alone counts the planned ${m.protein} g. Amounts are rough estimates.</p>
+  <p class="small">Tap foods to log what you actually ate, protein adds up by itself. "On plan" alone counts the planned ${planP(m)} g. Amounts are rough estimates.</p>
   <button class="btn" data-act="closeSheetRender">Done</button>
   ${d.meals[id] ? `<button class="btn ghost" data-act="mealClear" data-arg="${id}">Uncheck ${m.name.toLowerCase()}</button>` : ''}`);
 }
@@ -1260,7 +1263,7 @@ const ACT = {
   water: a => { const d = day(viewDate); d.water.push({ml:Number(a), t:viewDate === todayStr() ? now() : '12:00'}); saveDay(viewDate); const wt = waterTotal(d), g = waterGoal(viewDate); if (wt >= g && wt - Number(a) < g) toast('Water goal reached! 💧'); render(); },
   waterUndo: () => { const d = day(viewDate); d.water.pop(); saveDay(viewDate); render(); },
   mealSheet: a => { mealEdit = false; mealSheet(a); },
-  mealStatus: a => { const [id, st] = a.split('|'), d = day(viewDate), m = MEALS.find(x => x.id === id); const v = d.meals[id] || {protein:m.protein}; v.status = v.status === st ? null : st; if (!v.status) delete d.meals[id]; else d.meals[id] = v; saveDay(viewDate); mealSheet(id); render(); },
+  mealStatus: a => { const [id, st] = a.split('|'), d = day(viewDate), m = MEALS.find(x => x.id === id); const v = d.meals[id] || {protein:planP(m)}; v.status = v.status === st ? null : st; if (!v.status) delete d.meals[id]; else d.meals[id] = v; saveDay(viewDate); mealSheet(id); render(); },
   pasteSteps: async () => {
     let txt = '';
     try { txt = await navigator.clipboard.readText(); } catch (e) { toast('Paste was blocked. Use Type instead.'); return; }
@@ -1300,7 +1303,7 @@ const ACT = {
   foodDel: a => { const [id, , i] = a.split('|'); myFoods().splice(Number(i), 1); saveMeta(); mealSheet(id); },
   foodEdit: a => { mealEdit = !mealEdit; mealSheet(a); },
   foodYesterday: a => { const yv = S.days[addDays(viewDate, -1)].meals[a]; const d = day(viewDate); d.meals[a] = JSON.parse(JSON.stringify({status:yv.status === 'skip' ? 'on' : yv.status, protein:yv.protein, items:yv.items})); const u = foodUse(); yv.items.forEach(f => u[f.n] = (u[f.n] || 0) + 1); saveMeta(); saveDay(viewDate); mealSheet(a); render(); },
-  mealProt: a => { const [id, n] = a.split('|'), d = day(viewDate), m = MEALS.find(x => x.id === id); const v = d.meals[id] || {protein:m.protein, status:'on'}; v.protein = Math.max(0, (v.protein || 0) + Number(n)); d.meals[id] = v; saveDay(viewDate); mealSheet(id); render(); },
+  mealProt: a => { const [id, n] = a.split('|'), d = day(viewDate), m = MEALS.find(x => x.id === id); const v = d.meals[id] || {protein:planP(m), status:'on'}; v.protein = Math.max(0, (v.protein || 0) + Number(n)); d.meals[id] = v; saveDay(viewDate); mealSheet(id); render(); },
   toggleRoutine: a => { const d = day(viewDate); d.routines[a] = !d.routines[a]; saveDay(viewDate); render(); },
   habit: a => { const d = day(viewDate); d.habits[a] = !d.habits[a]; saveDay(viewDate); render(); },
   amSheet: () => amSheet(), pmSheet: () => pmSheet(), stepsSheet: () => stepsSheet(), cycleSheet: () => cycleSheet(), measSheet: () => measSheet(),
