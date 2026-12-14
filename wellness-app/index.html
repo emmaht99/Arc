@@ -182,6 +182,26 @@ const SESSIONS = {
   ]}
 };
 const SESSION_ORDER = ['LA','UA','LB','UB'];
+/* home versions: bodyweight + a mat, no equipment. Lower A/B → home lower, Upper A/B → home upper. */
+const exOf = id => { for (const c of SESSION_ORDER) { const e = SESSIONS[c].exercises.find(x => x.id === id); if (e) return e; } };
+SESSIONS.HL = {name:'Home lower', home:true, exercises:[
+  ex('hsq','Bodyweight squat','goblet-squat',3,'15\u201320',20,'reps',['quads','glutes','adductors'],['Feet a bit wider than hips, arms in front.','Sit back and down as low as feels good.','Knees follow your toes, chest stays proud.','Push through your whole foot to stand up.'],'Heels lifting off the floor.',{note:'Shown with a dumbbell. Do it without, arms in front for balance.'}),
+  ex('hrl','Reverse lunge',null,3,'10 per leg',10,'reps',['quads','glutes'],['Step one foot back, lower the back knee towards the floor.','Front knee stays over the ankle.','Push through the front heel to come back.'],'Front knee caving in.'),
+  ex('hgb','Single-leg glute bridge','dumbbell-glute-bridge',3,'10\u201312 per leg',12,'reps',['glutes','hamstrings'],['On your back on the mat, one foot flat, other leg straight up.','Drive through the heel and lift your hips.','Squeeze 1 sec at the top, lower slowly.'],'Hips dropping to one side.',{note:'Shown with both feet and a weight. Lift one leg; too hard? Use both feet.'}),
+  ex('hslr','Single-leg Romanian deadlift','single-leg-romanian-deadlift',2,'10 per leg',10,'reps',['hamstrings','glutes','core'],['Soft standing knee, hands on hips.','Hinge forward as the back leg rises.','Hips stay square to the floor.'],'Twisting your hips open.',{note:'Shown with a dumbbell. Do it without, slowly.'}),
+  ex('hsup','Step-up on a stair or sturdy chair','step-up',3,'12 per leg',12,'reps',['quads','glutes'],['Whole foot on the step.','Push through the heel to stand up.','Step down slowly.'],'Pushing off with the back leg.',{note:'Shown with dumbbells. Do it without.'}),
+  ex('hcalf','Single-leg calf raise on a step','calf-raise',3,'12\u201315 per leg',15,'reps',['calves'],['Ball of the foot on a step, hold a wall.','Rise high, pause, lower below the step.'],'Bouncing at the bottom.'),
+  exOf('wall'), exOf('sp')
+]};
+SESSIONS.HU = {name:'Home upper', home:true, exercises:[
+  exOf('pu'),
+  ex('hpike','Pike push-up',null,3,'6\u201310',10,'reps',['shoulders','arms'],['Hands and feet on the floor, hips high like an upside-down V.','Bend your elbows and bring your head towards the floor.','Push back up.'],'Elbows flaring straight out.',{note:'Too hard? Do it with your knees on the mat.'}),
+  ex('hyt','Y-T raise on the mat','prone-y-raise',3,'10 of each',10,'reps',['back','shoulders','traps'],['Lie face down on the mat, forehead down.','Lift your arms into a Y, then a T, thumbs up.','Squeeze your shoulder blades.'],'Shrugging towards your ears.',{note:'Shown on a bench with weights. Do it on the floor, no weights.'}),
+  ex('hsm','Superman hold',null,3,'20\u201330 sec',30,'sec',['back','lowerBack','glutes'],['Lie face down, arms long in front.','Lift arms, chest and legs a little off the mat.','Breathe and hold.'],'Cranking your neck up.'),
+  ex('htri','Bench or chair dip',null,2,'8\u201312',12,'reps',['arms','chest'],['Hands on the edge of a sturdy chair, knees bent.','Lower until your elbows are about 90\u00b0.','Push back up.'],'Shoulders rolling forward.'),
+  ex('hdb','Dead bug',null,3,'8 per side',8,'reps',['core'],['On your back on the mat, lower back pressed down.','Slowly lower the opposite arm and leg.','Breathe out as you lower.'],'Back lifting off the floor.'),
+  ex('hplk','Plank',null,2,'30\u201345 sec',45,'sec',['core','shoulders'],['Elbows under shoulders.','Body in one line, squeeze your glutes.'],'Hips sagging.')
+]};
 /* extra swap options (no animation) */
 const EXTRA = [
   ex('xlp','Leg press',null,3,'10\u201312',12,'kg',['quads','glutes','adductors'],['Feet hip-width in the middle of the platform.','Lower until your knees are about 90\u00b0.','Push through your whole foot.'],'Locking your knees at the top.',{step:5}),
@@ -203,7 +223,7 @@ const EXTRA = [
   ex('xpal','Pallof press',null,2,'10 per side',10,'kg',['core'],['Stand side-on to the cable.','Press straight out, hold 2 sec.','Don\'t let it twist you.'],'Rotating towards the cable.',{step:1})
 ];
 const MUSCLE_NAMES = {quads:'quads', hamstrings:'hamstrings', glutes:'glutes', adductors:'inner thighs', calves:'calves', core:'core', lowerBack:'lower back', back:'back', chest:'chest', shoulders:'shoulders', arms:'arms', forearms:'grip', traps:'traps'};
-function allExercises() { const seen = {}, out = []; SESSION_ORDER.forEach(c => SESSIONS[c].exercises.forEach(e => { if (!seen[e.id]) { seen[e.id] = 1; out.push(e); } })); return out.concat(EXTRA, (S.settings.customEx || []).map(c => ex(c.id, c.name, null, 3, c.reps || '10\u201312', null, c.unit || 'kg', c.muscles || [], [], '', {step:1}))); }
+function allExercises() { const seen = {}, out = []; SESSION_ORDER.concat(['HL','HU']).forEach(c => SESSIONS[c].exercises.forEach(e => { if (!seen[e.id]) { seen[e.id] = 1; out.push(e); } })); return out.concat(EXTRA, (S.settings.customEx || []).map(c => ex(c.id, c.name, null, 3, c.reps || '10\u201312', null, c.unit || 'kg', c.muscles || [], [], '', {step:1}))); }
 function exById(id) { return allExercises().find(e => e.id === id); }
 const SPLIT = [
   {id:'hip', name:'Half-kneeling hip flexor', dose:'2 × 45 sec per side'},
@@ -424,9 +444,9 @@ function renderToday() {
       </section>
       <section class="tile" style="background:var(--lavG)" aria-label="Workout">
         <span class="chip">${gym ? 'Workout' : 'Rest day'}</span>
-        <p style="font-size:18px;font-weight:800">${gym ? SESSIONS[code].name : 'Recover'}</p>
-        <p class="small" style="color:#463E66">${gym ? (workoutDone(d) ? workoutSets(d) + ' sets logged' : (lighterWeek(s) ? 'Lighter week · ' : '') + 'about 45–60 min') : 'Walk + stretching only'}</p>
-        <button class="btn small" style="background:#5B4BA6" data-act="tab" data-arg="workout">${gym ? (workoutDone(d) ? 'Continue' : 'Start') : 'See sessions'}</button>
+        <p style="font-size:18px;font-weight:800">${gym ? wkName(s) : 'Recover'}</p>
+        <p class="small" style="color:#463E66">${gym && wkMode(s) === 'ref' ? (workoutDone(d) ? d.workout.ref.min + ' min' + (d.workout.ref.effort ? ' · ' + EFFORT[d.workout.ref.effort - 1].toLowerCase() : '') : 'Log your class') : gym ? (workoutDone(d) ? workoutSets(d) + ' sets logged' : (lighterWeek(s) ? 'Lighter week · ' : '') + 'about 45–60 min') : 'Walk + stretching only'}</p>
+        <button class="btn small" style="background:#5B4BA6" data-act="tab" data-arg="workout">${gym ? (workoutDone(d) ? (wkMode(s) === 'ref' ? 'Edit' : 'Continue') : wkMode(s) === 'ref' ? 'Log class' : 'Start') : 'See sessions'}</button>
       </section>
     </div>
   </div>
@@ -542,7 +562,7 @@ function restOfDay(t, now) {
   } else items.push([1, '#4F7FCC', 'Water goal reached ✓', 'No need to force more.']);
   // workout
   if (isGymDay(t) && !workoutDone(d)) {
-    if (m < 1170) { behind++; items.push([8, '#5B4BA6', 'Gym still to do: ' + SESSIONS[sessionFor(t)].name, 'There\'s time. Aim to start by ' + (m < 1020 ? '18:00' : hm(Math.ceil((m + 30) / 15) * 15)) + '. Eat something small an hour before.']); }
+    if (m < 1170) { behind++; items.push([8, '#5B4BA6', (wkMode(t) === 'gym' ? 'Gym still to do: ' : 'Still to do: ') + wkName(t), 'There\'s time. Aim to start by ' + (m < 1020 ? '18:00' : hm(Math.ceil((m + 30) / 15) * 15)) + '. Eat something small an hour before.' + (wkMode(t) === 'gym' ? ' Can\'t make it? A home workout counts too.' : '')]); }
     else items.push([5, '#5B4BA6', 'Missed the gym today', 'No guilt. A 15-minute walk and your evening stretch still count. The plan continues next session.']);
   } else if (workoutDone(d)) items.push([1.5, '#5B4BA6', 'Workout done ✓', 'Get protein in within a couple of hours.']);
   // steps
@@ -903,15 +923,40 @@ function weekMuscles(s) {
 }
 function wkState(s, code) { const d = day(s); if (!d.workout || d.workout.session !== code) { if (!d.workout || !workoutSets(d)) d.workout = {session:code, sets:{}, warm:{}, stretch:{}, walkMin:walkGoal(s), walkDone:false, sauna:false, open:{}, finished:false}; } return d.workout; }
 let pickedSession = null;
+/* where today's session happens: gym (default), home (bodyweight version) or reformer instead */
+function wkMode(s) { const d = S.days[s]; return (d && d.wkMode) || 'gym'; }
+function curCode(s) { const base = pickedSession || sessionFor(s) || 'LA'; return wkMode(s) === 'home' && !pickedSession ? (base[0] === 'L' ? 'HL' : 'HU') : base; }
+function wkName(s) { const m = wkMode(s); return m === 'ref' ? 'Reformer' : SESSIONS[curCode(s)].name; }
+const EFFORT = ['Easy', 'Light', 'Moderate', 'Hard', 'Very hard'];
+function renderReformer(s, seg) {
+  const d = day(s), r = (d.workout && d.workout.ref) || {min:50, effort:null, note:''}, done = !!(d.workout && d.workout.finished);
+  app.innerHTML = `<div class="stack">
+  <header><p class="sub">${nice(s)} · Week ${weekOf(s)}</p><h1>Reformer</h1></header>
+  ${seg}
+  <section class="tile" style="background:var(--pinkG)" aria-label="Reformer class">
+    <span class="chip">Reformer pilates</span>
+    <p class="small" style="color:#6E2443;font-weight:500">Counts as today's workout instead of ${SESSIONS[sessionFor(s) || 'LA'].name}. Your gym plan carries on as usual next gym day.</p>
+    <div class="between"><button class="round" style="background:#fff;width:52px;height:52px" data-act="refMin" data-arg="-5" aria-label="5 minutes less">−</button><div style="text-align:center"><div style="font-size:34px;font-weight:800">${r.min} min</div><div class="small" style="color:#6E2443">class length</div></div><button class="round" style="background:#fff;width:52px;height:52px" data-act="refMin" data-arg="5" aria-label="5 minutes more">+</button></div>
+  </section>
+  <section class="card"><h2>How hard did it feel?</h2>
+    <div class="choices">${EFFORT.map((l, i) => `<button class="${r.effort === i + 1 ? 'on' : ''}" data-act="refEffort" data-arg="${i + 1}">${i + 1} · ${l}</button>`).join('')}</div>
+    <label class="f">Note (optional)<textarea rows="2" data-field="ref.note" placeholder="e.g. jumpboard class, lots of core">${esc(r.note || '')}</textarea></label>
+  </section>
+  <button class="btn" data-act="refSave">${done ? 'Reformer saved ✓' : 'Save reformer class'}</button>
+  </div>`;
+}
 function renderWorkout() {
   const s = viewDate, gym = isGymDay(s);
-  const code = pickedSession || sessionFor(s) || 'LA';
+  const code = curCode(s);
   if (!gym && !pickedSession) {
     app.innerHTML = `<div class="stack"><header><p class="sub">${nice(s)}</p><h1>Rest day</h1></header>${weekMuscles(s)}
     <section class="tile" style="background:var(--lavG)"><p class="t15">Rest is where you get stronger. A walk and your stretches are today's plan.</p><button class="btn small" style="background:#5B4BA6" data-act="tab" data-arg="routines">Open routines</button></section>
     <section class="card"><h2>Do a session anyway</h2>${SESSION_ORDER.map(c => `<button class="listbtn" data-act="pickSession" data-arg="${c}"><span class="round" style="width:40px;height:40px;background:var(--lavG);font-weight:800">${c}</span><span class="t15">${SESSIONS[c].name}</span></button>`).join('')}</section></div>`;
     return;
   }
+  const mode = wkMode(s), seg = gym && !pickedSession ? `<div class="seg" style="grid-template-columns:repeat(3,1fr)" aria-label="Where are you training?">${[['gym','Gym'],['home','Home'],['ref','Reformer']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-act="wkMode" data-arg="${k}">${l}</button>`).join('')}</div>` : '';
+  if (mode === 'ref' && !pickedSession) { renderReformer(s, seg); return; }
+  const home = !!SESSIONS[code].home;
   const w = wkState(s, code), list = exercisesFor(code, s);
   const levels = {}; let total = 0, done = 0, exDone = 0;
   const cards = list.map(e => {
@@ -955,7 +1000,9 @@ function renderWorkout() {
   const stretch = SPLIT.map(x => `<button class="listbtn" data-act="wkToggle" data-arg="stretch|${x.id}">${chk(w.stretch[x.id], 'var(--pinkD)')}<span style="display:flex;flex-direction:column"><span class="t15">${x.name}</span><span class="small" style="font-weight:500">${x.dose}</span></span></button>`).join('');
   const wg = walkGoal(s), cd = cycleDay(s), ph = phase(cd);
   app.innerHTML = `<div class="stack">
-  <header class="between" style="align-items:flex-end"><div><p class="sub">${nice(s)} · Week ${weekOf(s)}</p><h1>${SESSIONS[code].name}</h1></div>${pickedSession || !gym ? '' : `<button class="pill" data-act="sessionMenu">Switch</button>`}</header>
+  <header class="between" style="align-items:flex-end"><div><p class="sub">${nice(s)} · Week ${weekOf(s)}</p><h1>${SESSIONS[code].name}</h1></div>${pickedSession || !gym || home ? '' : `<button class="pill" data-act="sessionMenu">Switch</button>`}</header>
+  ${seg}
+  ${home ? `<p class="small" style="background:var(--lavG);padding:10px 14px;border-radius:16px;color:#463E66">Home version of ${SESSIONS[sessionFor(s) || 'LA'].name}: bodyweight and a mat. Slow reps make it count. It counts as today's workout.</p>` : ''}
   ${lighterWeek(s) ? `<p class="small" style="background:var(--greenG);padding:10px 14px;border-radius:16px;color:#26262B">Lighter week: 2 sets and moderate weights. Fresh legs for what's next.</p>` : ''}
   ${ph && ph.key === 'pms' && S.settings.prefs.pms ? `<p class="small" style="background:var(--pinkG);padding:10px 14px;border-radius:16px;color:#6E2443">Hold-steady week: fewer sets or lighter weights still count as a full win.</p>` : ''}
   ${weekMuscles(s)}
@@ -965,14 +1012,14 @@ function renderWorkout() {
   </section>
   <section class="card" style="gap:2px"><h2 style="margin-bottom:6px">Warm-up</h2>${warm}</section>
   ${cards}
-  <section class="tile" style="background:var(--blueG)" aria-label="Incline walk">
+  ${home ? '' : `<section class="tile" style="background:var(--blueG)" aria-label="Incline walk">
     <div class="between"><span class="chip">Incline walk</span><span class="small" style="color:#3E4A5C">Goal this week: ${wg} min</span></div>
     <div class="between"><button class="round" style="background:#fff;width:52px;height:52px" data-act="walk" data-arg="-1" aria-label="One minute less">−</button><div style="text-align:center"><div style="font-size:34px;font-weight:800">${w.walkMin} min</div><div class="small" style="color:#3E4A5C">${w.walkMin > wg ? (w.walkMin - wg) + ' min over goal' : w.walkMin === wg ? 'Right on goal' : (wg - w.walkMin) + ' min under goal: still counts'}</div></div><button class="round" style="background:#fff;width:52px;height:52px" data-act="walk" data-arg="1" aria-label="One minute more">+</button></div>
     ${bar(w.walkMin / wg, '#3F6FB8', '#EEF4FD')}
     <div class="between"><span class="small" style="color:#3E4A5C">${weekOf(s) >= 5 ? '8–12% incline' : '5–8% incline'} · 4.5–5 km/h · can still talk</span><button class="round" style="width:52px;height:52px;border:2px solid #3F6FB8;background:${w.walkDone ? '#3F6FB8' : '#fff'}" data-act="wkFlag" data-arg="walkDone" aria-label="Mark incline walk done"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${w.walkDone ? '#fff' : '#B9CDEB'}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>
-  </section>
+  </section>`}
   <section class="card" style="gap:2px"><div class="between" style="margin-bottom:6px"><h2>Stretching · split routine</h2><span class="small">12 min</span></div>${stretch}</section>
-  <section class="tile" style="background:var(--sandG)" aria-label="Sauna"><div class="between"><div><span class="chip">Sauna · optional</span><p style="font-size:18px;font-weight:800;margin-top:6px">10–15 min</p><p class="small" style="color:#5A4630">Drink an extra 0.5 L. A bonus, not part of your score.</p></div><button class="round" style="width:52px;height:52px;border:2px solid #9A6A2A;background:${w.sauna ? '#9A6A2A' : '#fff'}" data-act="wkFlag" data-arg="sauna" aria-label="Mark sauna done"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${w.sauna ? '#fff' : '#E2CBA6'}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div></section>
+  ${home ? '' : `<section class="tile" style="background:var(--sandG)" aria-label="Sauna"><div class="between"><div><span class="chip">Sauna · optional</span><p style="font-size:18px;font-weight:800;margin-top:6px">10–15 min</p><p class="small" style="color:#5A4630">Drink an extra 0.5 L. A bonus, not part of your score.</p></div><button class="round" style="width:52px;height:52px;border:2px solid #9A6A2A;background:${w.sauna ? '#9A6A2A' : '#fff'}" data-act="wkFlag" data-arg="sauna" aria-label="Mark sauna done"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${w.sauna ? '#fff' : '#E2CBA6'}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div></section>`}
   <button class="btn" data-act="finish">${w.finished ? 'Workout saved ✓' : 'Finish workout'}</button>
   <p class="small" style="text-align:center;font-weight:500">Animations: <a href="https://bryllim.github.io/workout-guide/">Workout Guide</a> by Bryl Lim (Everkinetic, CC BY-SA 4.0). Body map: <a href="https://github.com/melihcolpan/MuscleMap">MuscleMap</a> by Melih Colpan (MIT).</p>
   </div>`;
@@ -1333,12 +1380,16 @@ const ACT = {
   sessionMenu: () => openSheet(`<h2 style="font-size:20px">Switch session</h2>${SESSION_ORDER.map(c => `<button class="listbtn" data-act="pickSessionClose" data-arg="${c}"><span class="round" style="width:40px;height:40px;background:var(--lavG);font-weight:800">${c}</span><span class="t15">${SESSIONS[c].name}</span></button>`).join('')}<button class="btn ghost" data-act="closeSheet">Cancel</button>`),
   pickSessionClose: a => { pickedSession = a; closeSheet(); render(); },
   tutorial: a => { const [c, id] = a.split('|'); tutorialSheet(c, id); },
-  toggleOpen: a => { const [id, v] = a.split('|'); const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); w.open[id] = v === '1'; saveDay(s); render(); },
-  setDone: a => { const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); const v = w.sets[a] || {}; const inp = document.querySelectorAll(`[data-field^="set|${a}|"]`); inp.forEach(i => { const f = i.dataset.field.split('|')[2]; if (i.value !== '') v[f] = Number(i.value); }); v.done = !v.done; w.sets[a] = v; saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
-  wkToggle: a => { const [g, k] = a.split('|'); const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); w[g][k] = !w[g][k]; saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
-  wkFlag: a => { const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); w[a] = !w[a]; saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
-  walk: a => { const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); w.walkMin = Math.max(0, Math.min(90, (w.walkMin || 0) + Number(a))); saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
-  finish: () => { const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); w.finished = true; saveDay(s); toast('Workout saved. Proud of you.'); tab = 'today'; pickedSession = null; render(); window.scrollTo(0, 0); },
+  toggleOpen: a => { const [id, v] = a.split('|'); const s = viewDate, w = wkState(s, curCode(s)); w.open[id] = v === '1'; saveDay(s); render(); },
+  setDone: a => { const s = viewDate, w = wkState(s, curCode(s)); const v = w.sets[a] || {}; const inp = document.querySelectorAll(`[data-field^="set|${a}|"]`); inp.forEach(i => { const f = i.dataset.field.split('|')[2]; if (i.value !== '') v[f] = Number(i.value); }); v.done = !v.done; w.sets[a] = v; saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  wkToggle: a => { const [g, k] = a.split('|'); const s = viewDate, w = wkState(s, curCode(s)); w[g][k] = !w[g][k]; saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  wkFlag: a => { const s = viewDate, w = wkState(s, curCode(s)); w[a] = !w[a]; saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  walk: a => { const s = viewDate, w = wkState(s, curCode(s)); w.walkMin = Math.max(0, Math.min(90, (w.walkMin || 0) + Number(a))); saveDay(s); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  wkMode: a => { const s = viewDate, d = day(s); if (workoutSets(d)) { toast('You have sets logged. Uncheck them first to switch.'); return; } d.wkMode = a === 'gym' ? undefined : a; d.workout = a === 'ref' ? {session:'REF', sets:{}, finished:false, ref:{min:50, effort:null, note:''}} : null; saveDay(s); window.scrollTo(0, 0); render(); },
+  refMin: a => { const d = day(viewDate); d.workout.ref.min = Math.max(10, Math.min(120, d.workout.ref.min + Number(a))); saveDay(viewDate); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  refEffort: a => { const d = day(viewDate); d.workout.ref.effort = d.workout.ref.effort === Number(a) ? null : Number(a); saveDay(viewDate); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  refSave: () => { const d = day(viewDate); d.workout.finished = true; saveDay(viewDate); toast('Reformer saved. Nice work.'); tab = 'today'; render(); window.scrollTo(0, 0); },
+  finish: () => { const s = viewDate, w = wkState(s, curCode(s)); w.finished = true; saveDay(s); toast('Workout saved. Proud of you.'); tab = 'today'; pickedSession = null; render(); window.scrollTo(0, 0); },
   rTab: a => { R.tab = a; R.playing = false; rGo(0); render(); },
   rPlay: () => { R.playing = !R.playing; render(); },
   rPrev: () => { rGo(R.idx - 1); render(); },
@@ -1383,9 +1434,10 @@ document.addEventListener('change', ev => {
   if (f === 'scanG') { SC.grams = Math.max(1, Number(v) || 100); scanSheet(); return; }
   if (f === 'scanP100') { if (SC.prod) { SC.prod.p100 = Number(String(v).replace(',', '.')) || null; scanSheet(); } return; }
   if (f === 'periodDate') { PENDING.periodDate = v; return; }
+  if (f === 'ref.note') { const d = day(viewDate); if (d.workout && d.workout.ref) { d.workout.ref.note = v; saveDay(viewDate); } return; }
   if (f === 'steps') { day(viewDate).steps = Number(v) || 0; saveDay(viewDate); return; }
   if (f.startsWith('am.') || f.startsWith('pm.')) { const [g, k] = f.split('.'); day(viewDate)[g][k] = k === 'note' ? v : (v === '' ? null : Number(v)); saveDay(viewDate); return; }
-  if (f.startsWith('set|')) { const [, key, fld] = f.split('|'); const s = viewDate, w = wkState(s, pickedSession || sessionFor(s) || 'LA'); const r = w.sets[key] || {}; r[fld] = v === '' ? null : Number(v); w.sets[key] = r; saveDay(s); }
+  if (f.startsWith('set|')) { const [, key, fld] = f.split('|'); const s = viewDate, w = wkState(s, curCode(s)); const r = w.sets[key] || {}; r[fld] = v === '' ? null : Number(v); w.sets[key] = r; saveDay(s); }
 });
 document.addEventListener('input', ev => {
   const fd = ev.target.dataset && ev.target.dataset.field;
