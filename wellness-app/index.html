@@ -61,6 +61,17 @@ nav.tabs{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe
 nav.tabs button{height:52px;border:none;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;font-weight:700;color:#6B6B73}
 nav.tabs button.on{color:var(--ink)}
 nav.tabs button.on svg{stroke:var(--ink)}
+.sheet.full{max-height:none;height:100dvh;border-radius:0;max-width:none;padding-top:calc(env(safe-area-inset-top) + 12px)}
+.rcgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:6px;text-align:center}
+.rcwd{font-size:11px;font-weight:700;color:#8A8790}
+.rcday{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;padding:2px 0;font:inherit;color:var(--ink)}
+.rcday .n{font-size:12px;font-weight:700;line-height:20px;min-width:22px;height:22px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center}
+.rcday.today .n{background:#6A57C6;color:#fff}
+.rcday.fut .n{color:#A9A6AE}
+.rcmonth{font-size:18px;font-weight:800;margin:10px 0 4px}
+.rclegend{display:flex;gap:12px;flex-wrap:wrap}
+.rclegend span{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--soft)}
+.rclegend i{width:10px;height:10px;border-radius:99px}
 .sheetbg{position:fixed;inset:0;background:rgba(38,38,43,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:520px;max-height:90vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px 18px calc(env(safe-area-inset-bottom) + 20px);display:flex;flex-direction:column;gap:14px}
 .sheet>*{flex-shrink:0}
@@ -385,7 +396,49 @@ function frameImgs(slug) { if (!FR[slug]) FR[slug] = [1, 2, 3].map(n => { const 
 const frameOk = im => im.complete && im.naturalWidth > 0;
 function frames(slug, bg, h) { if (!slug) return ''; const f = frameImgs(slug); return `<div class="anim" style="background:${bg};height:${h || 260}px"><img data-frames="${slug}" data-i="0" src="${f[0].src}" alt=""></div>`; }
 setInterval(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; document.querySelectorAll('img[data-frames]').forEach(im => { const f = frameImgs(im.dataset.frames); let i = Number(im.dataset.i); for (let k = 1; k <= f.length; k++) { const n = (i + k) % f.length; if (frameOk(f[n])) { if (n !== i) { im.dataset.i = n; im.src = f[n].src; } return; } } }); }, 800);
-function openSheet(html) { document.getElementById('sheet').innerHTML = `<div class="sheetbg" data-act="closeSheetBg"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; }
+function openSheet(html, cls) { document.getElementById('sheet').innerHTML = `<div class="sheetbg" data-act="closeSheetBg"><div class="sheet${cls ? ' ' + cls : ''}" role="dialog" aria-modal="true">${html}</div></div>`; }
+
+/* ---------- ring calendar ---------- */
+const RC_COL = ['#5B4BA6', '#4F7FCC', '#9DB53A'];
+const rcDefs = p => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${RC_COL.map((c, i) => `<linearGradient id="${p}${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${RING_G[c][0]}"/><stop offset="1" stop-color="${RING_G[c][1]}"/></linearGradient>`).join('')}</defs></svg>`;
+function dayPcts(s) {
+  if (s > todayStr() || !S.days[s]) return [0, 0, 0];
+  const d = day(s);
+  return [score(s).pct, waterTotal(d) / waterGoal(s), protein(d) / S.settings.protein];
+}
+function miniRings(s, size, p) {
+  const pc = dayPcts(s), sw = Math.max(3.5, size * 0.11), gap = Math.max(1.5, size * 0.035), m = size / 2, C = 2 * Math.PI;
+  const tracks = ['#ECE7F7', '#E3ECF8', '#EEF2DC'];
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${pc.map((v, i) => { const R = m - sw / 2 - i * (sw + gap); if (R <= sw / 2) return ''; const L = C * R, f = Math.max(0, Math.min(1, v)); return `<circle cx="${m}" cy="${m}" r="${R.toFixed(2)}" fill="none" stroke="${tracks[i]}" stroke-width="${sw.toFixed(2)}"/>${f > 0 ? `<circle cx="${m}" cy="${m}" r="${R.toFixed(2)}" fill="none" stroke="url(#${p}${i})" stroke-width="${sw.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${(L * f).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 ${m} ${m})"/>` : ''}`; }).join('')}</svg>`;
+}
+const MON_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+function rcMonth(y, mo, size, p, title) {
+  const t = todayStr(), first = new Date(y, mo, 1), n = new Date(y, mo + 1, 0).getDate(), lead = (first.getDay() + 6) % 7;
+  const ds = k => y + '-' + String(mo + 1).padStart(2, '0') + '-' + String(k).padStart(2, '0');
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let k = 1; k <= n; k++) { const s = ds(k), fut = s > t, pc = dayPcts(s);
+    const lab = `${k} ${MON_NAMES[mo]}${fut ? '' : ': ' + Math.round(Math.min(1, pc[0]) * 100) + '% of the day, water ' + Math.round(Math.min(1, pc[1]) * 100) + '%, protein ' + Math.round(Math.min(1, pc[2]) * 100) + '%'}`;
+    cells += fut ? `<span class="rcday fut" aria-label="${lab}"><span class="n">${k}</span>${miniRings(s, size, p)}</span>` : `<button class="rcday${s === t ? ' today' : ''}" ${s === t ? 'id="rc-now"' : ''} data-act="ringDay" data-arg="${s}" aria-label="${lab}"><span class="n">${k}</span>${miniRings(s, size, p)}</button>`; }
+  return `${title ? `<p class="rcmonth">${MON_NAMES[mo]} ${y}</p>` : ''}<div class="rcgrid">${['M','T','W','T','F','S','S'].map(x => `<span class="rcwd">${x}</span>`).join('')}${cells}</div>`;
+}
+const rcLegend = () => `<div class="rclegend">${[['Day', '#8C78E0', '#E58FBA'], ['Water', '#5F8FDA', '#8FD3D8'], ['Protein', '#9DBD4A', '#E9C85A']].map(([l, a, b]) => `<span><i style="background:linear-gradient(135deg,${a},${b})"></i>${l}</span>`).join('')}</div>`;
+function ringCalendarCard() {
+  const t = parse(todayStr());
+  return `<section class="card" style="border-radius:20px;gap:12px" aria-label="Your rings">${rcDefs('rcc')}
+    <div class="between"><h2>Your rings</h2><span class="small">${MON_NAMES[t.getMonth()]}</span></div>
+    ${rcLegend()}
+    ${rcMonth(t.getFullYear(), t.getMonth(), 38, 'rcc', false)}
+    <button class="pill" data-act="ringCalendar">See all months</button>
+  </section>`;
+}
+function ringCalendar() {
+  const st = parse(startD()), t = parse(todayStr()); let y = st.getFullYear(), mo = st.getMonth(), out = '';
+  const endY = t.getFullYear(), endM = t.getMonth() + 1;
+  while (y * 12 + mo <= endY * 12 + endM) { out += rcMonth(y, mo, 44, 'rcs', true); mo++; if (mo > 11) { mo = 0; y++; } }
+  openSheet(`${rcDefs('rcs')}<div class="between" style="position:sticky;top:-12px;background:var(--bg);z-index:2;padding:6px 0"><h2>Your rings</h2><button class="pill" data-act="closeSheet">Done</button></div>${rcLegend()}<p class="small" style="font-weight:500">Tap a day to open it.</p>${out}`, 'full');
+  const now = document.getElementById('rc-now'); if (now) now.scrollIntoView({block:'center'});
+}
 function closeSheet() { stopScan(); document.getElementById('sheet').innerHTML = ''; tutorial = null; }
 
 /* ---------- TODAY ---------- */
@@ -1194,6 +1247,7 @@ function renderProgress() {
     <div class="row" style="gap:16px">${ring(92, 38, 12, [{pct:cons, color:'#5B4BA6'}], `<b style="font-size:22px">${Math.round(cons * 100)}%</b>`)}<div><p class="small" style="font-size:13px">Week ${weekOf(t)} so far</p><p style="font-size:18px;font-weight:800">Consistency</p><p class="small" style="font-weight:500;font-size:14px">${S.settings.prefs.minimum ? 'Minimum versions count as full wins.' : 'Planned vs. done.'}</p></div></div>
     ${planned.map(p => `<div><div class="between" style="font-size:14px;font-weight:700"><span>${p[0]}</span><span style="color:#4E4E56">${p[1]} of ${p[2]}</span></div>${bar(p[2] ? p[1] / p[2] : 0, p[3], p[4])}</div>`).join('')}
   </section>
+  ${ringCalendarCard()}
   <section class="tile" style="background:var(--greenG);border-radius:18px" aria-label="Wins this week">
     <span class="chip">Wins</span>
     ${wins.length ? `<div class="choices">${wins.map(w => `<span style="font-size:14px;font-weight:700;padding:10px 14px;border-radius:16px;background:#fff">${esc(w)}</span>`).join('')}</div>` : `<p class="small" style="color:#4A5226">Your wins will appear here as you log: streaks, heavier lifts, centimetres closer to your split.</p>`}
@@ -1371,6 +1425,8 @@ const ACT = {
   pmSet: a => { const [f, v] = a.split('|'); day(viewDate).pm[f] = f === 'mood' ? v : Number(v); saveDay(viewDate); pmSheet(); },
   amDone: () => { day(viewDate).am.done = true; saveDay(viewDate); closeSheet(); render(); toast('Morning check-in saved'); },
   pmDone: () => { day(viewDate).pm.done = true; saveDay(viewDate); closeSheet(); render(); toast('Evening check-in saved. Sleep well.'); },
+  ringCalendar: () => ringCalendar(),
+  ringDay: a => { closeSheet(); tab = 'today'; viewDate = a; window.scrollTo(0, 0); render(); },
   closeSheet: () => closeSheet(), closeSheetRender: () => { closeSheet(); render(); },
   closeSheetBg: (a, ev) => { if (ev.target.classList.contains('sheetbg')) { closeSheet(); render(); } },
   periodStart: () => { S.cycle.starts = (S.cycle.starts || []).filter(x => x !== viewDate).concat([viewDate]); saveMeta(); closeSheet(); render(); toast('Period logged. Be kind to yourself this week.'); },
