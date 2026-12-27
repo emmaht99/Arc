@@ -260,20 +260,19 @@ const ROUTINES = {
     ['Thoracic extension','10 reps',45,null,'Upper back over the end of a bench, arms crossed, lean back gently.'],
     ['Scapular wall slides','10 reps',45,null,'Forearms on the wall, slide up while drawing your shoulder blades down.'],
     ['Half-kneeling hip flexor','30 sec per side',60,'kneeling-hip-flexor-stretch','One knee down, squeeze that glute, shift forward gently.']]},
-  evening:{label:'Evening', meta:'12 min', moves:[
-    ["Child's pose",'1 min · in 4, out 6',60,'childs-pose','Knees wide, sink your hips back and breathe slowly.'],
-    ['Figure-4 stretch','45 sec per side',90,null,'On your back, ankle over the opposite knee, pull both legs towards you.'],
-    ['Hamstring contract-relax','3 rounds per leg',150,'hamstring-stretch','Stretch 20 sec, press your heel into the towel 5 sec, relax deeper 20 sec.'],
-    ['Kneeling half-split','45 sec per side',90,null,'Back knee down, front leg straight, hinge forward with a long back.'],
-    ['Side-lying quad stretch','45 sec per side',90,'standing-quad-stretch','Hold your top ankle and pull the heel gently back. Skip it if your knee complains.'],
-    ['Supine twist','45 sec per side',90,'torso-twist-stretch','On your back, drop both knees to one side, arms out wide.'],
-    ['Open book','5 per side',60,null,'Lying on your side, knees bent, open your top arm across to the other side.'],
-    ['Legs up the wall','2–3 min',150,null,'Legs resting up a wall, eyes closed, slow breathing.']]},
-  split:{label:'Split', meta:'12 min', moves:[
+  evening:{label:'Evening', meta:'13 min', moves:[
+    ["Child's pose",'1 min · in 4, out 6',60,'childs-pose-hold','Knees wide, sink your hips back and breathe slowly.'],
+    ['Half-kneeling hip flexor','1 min per side',120,'kneeling-hip-flexor-stretch','Pad under the back knee, squeeze that glute, shift forward gently.'],
+    ['Lying hamstring with towel','2 × 1 min per leg',240,'lying-hamstring-towel','On your back, towel around one foot, leg straight. Just hold and breathe out slowly.'],
+    ['Figure-4 stretch','45 sec per side',90,'figure-4-stretch','On your back, ankle over the opposite knee, pull both legs towards you.'],
+    ['Supine twist','45 sec per side',90,'supine-twist','On your back, drop both knees to one side, arms out wide. Seen from above.'],
+    ['Legs up the wall','3 min',180,'legs-up-the-wall','Legs resting up a wall, eyes closed, slow breathing.']]},
+  split:{label:'Split', meta:'17 min', moves:[
     ['Half-kneeling hip flexor','2 × 45 sec per side',180,'kneeling-hip-flexor-stretch','Pad under the back knee, squeeze that glute, shift forward.'],
-    ['Half-split, contract-relax','3 rounds per side',300,'hamstring-stretch','Kneeling: stretch 20 sec, press the heel down 5 sec, relax deeper 20 sec.'],
+    ['Half-split, contract-relax','3 rounds per side',300,'kneeling-half-split','Kneeling: stretch 20 sec, press the heel down 5 sec, relax deeper 20 sec.'],
     ['Lizard lunge','45 sec per side',90,null,'Deep lunge, both hands inside your front foot, back knee down.'],
-    ['Supported front split','2 × 30–60 sec per side',240,null,'Blocks or books under your hands, cushion under your hips. Max 4 out of 10.']]}
+    ['Supported front split','2 × 30–60 sec per side',240,null,'Blocks or books under your hands, cushion under your hips. Max 4 out of 10.'],
+    ['Legs up the wall','3 min',180,'legs-up-the-wall','A calm finish. Legs resting up a wall, eyes closed, slow breathing.']]}
 };
 const DEFAULT_SETTINGS = {kcal:2000, protein:120, waterOverride:null, stepsOverride:null, bedOverride:null, gym:['Mo','Tu','Th','Fr'], glass:250, bottle:750, startWeight:null, prefs:{cycle:true, pms:true, minimum:true, weight:true}};
 
@@ -737,7 +736,7 @@ function restOfDay(t, now) {
   else if (!sp && m >= 900) items.push([3, '#C9822F', 'Steps not checked yet', (isGymDay(t) ? '' : 'Rest day: a 20–30 min walk is plenty. ') + 'Add them on the Steps tile to see where you are.']);
   else if (sp >= sg) items.push([1, '#C9822F', 'Steps goal reached ✓', sp.toLocaleString('en-US') + ' steps today.']);
   // stretching + wind-down in the evening
-  if (m >= 1140 && !d.routines.evening) items.push([4, '#B8436F', 'Evening stretch still to do', 'Do it while you wind down, it takes about 10 minutes.']);
+  if (m >= 1140 && !d.routines.evening) items.push([4, '#B8436F', 'Evening stretch still to do', 'Do it while you wind down, it takes about 13 minutes.']);
   if (m >= bed - 180) items.push([m >= bed - 60 ? 8.5 : 4.5, '#463E66', 'Wind down at ' + hm(bed - 30), 'Phone on the charger then, lights out ' + bedTime(t) + '. Tomorrow starts on time.']);
   const iron = ironBrief(t, now); if (iron) items.push(iron);
   items.sort((a, b) => b[0] - a[0]);
