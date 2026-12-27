@@ -324,7 +324,7 @@ function cycleDay(s) { const st = (S.cycle.starts || []).filter(x => x <= s).sor
 function phase(cd) { if (!cd) return null; if (cd <= 5) return {name:'Period', key:'period'}; if (cd <= 13) return {name:'Follicular', key:'foll'}; if (cd <= 21) return {name:'Mid-cycle', key:'mid'}; return {name:'Premenstrual', key:'pms'}; }
 function waterGoal(s) { if (S.settings.waterOverride) return S.settings.waterOverride; const w = weekOf(s); if (w <= 2) return 1500; if (w <= 4) return 2000; return isGymDay(s) ? 2500 : 2000; }
 function stepsGoal(s) { if (S.settings.stepsOverride) return S.settings.stepsOverride; const w = weekOf(s); return w <= 2 ? 6000 : w <= 4 ? 7000 : 8000; }
-function bedTime(s) { if (S.settings.bedOverride) return S.settings.bedOverride; const w = weekOf(s); return w <= 2 ? '00:30' : w <= 4 ? '00:00' : '23:30'; }
+function bedTime(s) { const h = ((S.settings.sleep || {}).hist || []).filter(x => x.from <= s).pop(); if (h) return h.t; if (S.settings.bedOverride) return S.settings.bedOverride; const w = weekOf(s); return w <= 2 ? '00:30' : w <= 4 ? '00:00' : '23:30'; }
 function fatGoal() { return S.settings.fat || Math.round(S.settings.kcal * 0.30 / 9); }
 function carbGoal(s) { const extra = kcalGoal(s) - S.settings.kcal; return Math.round((S.settings.carbs || (S.settings.kcal - S.settings.protein * 4 - fatGoal() * 9) / 4) + extra / 4); }
 function kcalGoal(s) { const p = phase(cycleDay(s)); return S.settings.kcal + (S.settings.prefs.pms && p && p.key === 'pms' ? 200 : 0); }
@@ -550,6 +550,88 @@ function ironCard() {
   </section>`;
 }
 
+/* ---------- SLEEP ----------
+   settings.sleep {wake, hist:[{from, t}]}: hist holds the lights-out target from each night on.
+   A night belongs to the evening it starts. Its times are logged the next morning in day.am.bed / day.am.wake.
+   day.wind {todo, list, skip, done, clear} is the guided wind-down of that night. */
+function SL() { const st = S.settings, l = st.sleep = st.sleep || {}; if (!l.wake) l.wake = '07:30'; if (!l.hist) l.hist = []; return l; }
+const slOn = () => SL().hist.length > 0;
+const nm = t => { const m = toMin(t); return m < 720 ? m + 1440 : m; };
+const nowN = () => { const m = toMin(now()); return m < 240 ? m + 1440 : m; };
+const nightDate = () => toMin(now()) < 240 ? addDays(todayStr(), -1) : todayStr();
+const FALL = 15, GRACE = 10;
+const goalBed = () => hm(toMin(SL().wake) + 1440 - 450 - FALL);
+const slMin = am => { if (!am || !am.bed || !am.wake) return null; let x = toMin(am.wake) - toMin(am.bed); if (x < 0) x += 1440; return x >= 120 && x <= 840 ? x - FALL : null; };
+const onTime = (night, bed) => nm(bed) <= nm(bedTime(night)) + GRACE;
+function setBed(t, from) { const l = SL(); l.hist = l.hist.filter(h => h.from < from).concat([{from, t}]); S.settings.bedOverride = null; }
+function saveSleepTimes(s) {
+  const d = day(s), n = slMin(d.am), y = addDays(s, -1);
+  if (n == null) { if (d.am.bed || d.am.wake) d.am.sleepH = null; }
+  else { d.am.sleepH = Math.round(n / 6) / 10; day(y).habits.windDown = onTime(y, d.am.bed); saveDay(y); }
+  saveDay(s);
+}
+function sleepRun() {
+  const from = SL().hist.length ? SL().hist[SL().hist.length - 1].from : null; if (!from) return {n:0, on:0};
+  const k = Object.keys(S.days).filter(x => addDays(x, -1) >= from && slMin(S.days[x].am) != null).sort().slice(-7);
+  return {n:k.length, on:k.filter(x => onTime(addDays(x, -1), S.days[x].am.bed)).length, from};
+}
+function sleepAdvance() {
+  if (!slOn()) return null; const t = todayStr(), cur = bedTime(t), g = goalBed();
+  if (sleepRun().on < 5 || nm(cur) <= nm(g)) return null;
+  const nx = hm(Math.max(nm(g), nm(cur) - 15)); setBed(nx, t); saveMeta(); return nx;
+}
+function sleepSetup() {
+  const on = slOn();
+  openSheet(`<div class="between"><h2 style="font-size:20px">Your sleep plan</h2>${X_BTN}</div>
+  <label class="f">${on ? 'Lights out now' : 'When have you usually turned the lights out lately?'}<input type="time" id="slBed" value="${on ? bedTime(nightDate()) : ''}"></label>
+  <label class="f">When do you get up on workdays?<input type="time" id="slWake" value="${SL().wake}"></label>
+  <p style="font-size:14px">${on ? 'Lights out moves 15 minutes earlier each time you\'re on time 5 of 7 nights.' : 'An honest answer works best. You start 15 minutes earlier than that, and it only moves again once you\'re on time 5 of 7 nights.'}</p>
+  <p class="small" style="font-weight:500">The goal is about 7½ hours. On weekends, try to get up within an hour of your workday time. If you've slept badly 3 or more nights a week for a few months, talk to your GP.</p>
+  <button class="btn" data-act="sleepSave">${on ? 'Save' : 'Start my sleep plan'}</button>`);
+}
+function sleepTile(s) {
+  if (s !== todayStr()) return '';
+  if (!slOn()) return `<section class="tile" style="background:var(--lavG);gap:8px" aria-label="Sleep plan"><span class="chip">New · Sleep plan</span><p class="t15">Two quick questions to find your starting point.</p><button class="btn small" data-act="sleepSetup">Set it up</button></section>`;
+  const nd = nightDate(), w = day(nd).wind || {}, n = nowN(), bed = nm(bedTime(nd));
+  if (n >= bed - 90 && n < 1680 && !w.done) {
+    const late = n > bed + GRACE, early = n < bed - 45;
+    return `<section class="tile" style="background:var(--lavG);gap:8px" aria-label="Wind-down"><div class="between"><span class="chip">Wind-down</span><span class="small" style="color:#463E66">Lights out ${bedTime(nd)}</span></div><p class="t15">${late ? 'It\'s late, so skip the rest. Phone on the charger and sleep.' : early ? 'Starts at ' + hm(bed - 45) + ', or now if you like.' : 'Time to slow down. Three small steps.'}</p><button class="btn small" data-act="${late ? 'windLate' : 'windOpen'}">${late ? 'Go to bed' : w.list ? 'Continue' : 'Start wind-down'}</button></section>`;
+  }
+  const yw = (S.days[addDays(s, -1)] || {}).wind;
+  if (toMin(now()) >= 240 && yw && yw.todo && yw.todo.trim() && !yw.clear) return `<section class="tile" style="background:var(--lavG);gap:8px" aria-label="Last night's list"><div class="between"><span class="chip">From last night's list</span><button class="pill" style="border:none" data-act="windClear">Clear</button></div><p style="font-size:14px;font-weight:600;white-space:pre-line;overflow-wrap:anywhere">${esc(yw.todo.trim())}</p></section>`;
+  return '';
+}
+let WD = {on:false};
+function windSheet(force) {
+  const nd = nightDate(), d = day(nd), w = d.wind = d.wind || {}, step = force || (!w.list ? 1 : !d.routines.evening && !w.skip ? 2 : 3);
+  const T = {1:['Empty your head', 'Write down what tomorrow needs. Then you don\'t have to remember it in bed.'], 2:['Stretch', 'Six calm moves, about 13 minutes. You come back here afterwards.'], 3:['Phone away', 'Put it on the charger, out of reach from bed. Then slow breaths: in for 4, out for 6.']}[step];
+  openSheet(`<div class="between"><span class="chip" style="background:var(--lavG)">Step ${step} of 3</span>${X_BTN}</div>
+  <div class="row" style="gap:6px" aria-hidden="true">${[1, 2, 3].map(i => `<i style="flex:1;height:6px;border-radius:9px;background:${i <= step ? '#6A57C6' : '#E4DEFA'}"></i>`).join('')}</div>
+  <h2 style="font-size:22px">${T[0]}</h2><p style="font-size:15px">${T[1]}</p>
+  ${step === 1 ? `<label class="f">For tomorrow<textarea rows="4" data-field="windTodo" placeholder="One thing per line">${esc(w.todo || '')}</textarea></label><button class="btn" data-act="windNext">Next</button>`
+  : step === 2 ? `<button class="btn" data-act="windStretch">Start evening stretch</button><button class="btn ghost" data-act="windSkip">Skip tonight</button>`
+  : `<p class="t15">Lights out ${bedTime(nd)}</p><button class="btn" data-act="windDone">Phone's away. Good night</button>`}`);
+}
+function sleepCard() {
+  const t = todayStr(), days = [6, 5, 4, 3, 2, 1, 0].map(i => addDays(t, -i)), rec = days.map(k => ({k, n:addDays(k, -1), am:(S.days[k] || {}).am || {}, m:slMin((S.days[k] || {}).am)})), L = rec.filter(r => r.m != null);
+  if (!slOn() && !L.length) return `<section class="card" style="border-radius:20px" aria-label="Sleep"><h2>Sleep</h2><p class="small">Set up your sleep plan to see your times here.</p><button class="pill" data-act="sleepSetup">Set it up</button></section>`;
+  const beds = L.map(r => nm(r.am.bed)), wakes = L.map(r => toMin(r.am.wake) + 1440), spread = a => Math.max(...a) - Math.min(...a), avgM = L.length ? Math.round(L.reduce((a, r) => a + r.m, 0) / L.length / 5) * 5 : null;
+  const tb = nm(bedTime(nightDate())), lo = Math.floor((Math.min(tb, ...beds) - 20) / 60) * 60, hi = Math.ceil((Math.max(toMin(SL().wake) + 1440, ...wakes) + 10) / 60) * 60, W = 320, H = 190, Y = m => 8 + (m - lo) / (hi - lo) * (H - 34), X = i => 62 + i * 40;
+  const ticks = []; for (let m = lo; m <= hi; m += 120) ticks.push(m);
+  const run = sleepRun(), g = goalBed(), cur = bedTime(nightDate()), there = nm(cur) <= nm(g);
+  return `<section class="card" style="border-radius:20px" aria-label="Sleep">
+    <div class="between"><h2>Sleep</h2><span class="small">Last 7 nights</span></div>
+    <p style="font-size:28px;font-weight:800">${avgM == null ? 'No nights yet' : dur(avgM)} ${avgM == null ? '' : `<span style="font-size:14px;color:#463E66">average · goal 7 h 30 min</span>`}</p>
+    ${L.length ? `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Lights out and wake-up times: ${L.map(r => DOW[parse(r.n).getDay()] + ' ' + r.am.bed + ' to ' + r.am.wake).join(', ')}">${ticks.map(m => `<line x1="38" x2="${W}" y1="${Y(m)}" y2="${Y(m)}" stroke="#F1EFE9"/><text x="0" y="${Y(m) + 4}" font-size="11" font-weight="600" fill="#5E5E66">${hm(m)}</text>`).join('')}
+    ${rec.map((r, i) => `${r.m != null ? `<rect x="${X(i) - 9}" width="18" rx="9" y="${Y(nm(r.am.bed))}" height="${Y(toMin(r.am.wake) + 1440) - Y(nm(r.am.bed))}" fill="#8C78E0"/>` : ''}<text x="${X(i)}" y="${H - 3}" font-size="11" font-weight="600" fill="${r.m != null ? '#26262B' : '#8A8790'}" text-anchor="middle">${DOW[parse(r.n).getDay()]}</text>`).join('')}
+    ${slOn() ? `<line x1="38" x2="${W}" y1="${Y(tb)}" y2="${Y(tb)}" stroke="#B8436F" stroke-width="2" stroke-dasharray="5 5"/>` : ''}</svg>
+    ${slOn() ? `<span class="row small" style="gap:6px"><i style="width:16px;border-top:2px dashed #B8436F"></i>Lights-out target ${cur}</span>` : ''}` : '<p class="small">Add last night in your morning check-in.</p>'}
+    ${L.length >= 3 ? `<div style="background:#F7F2FD;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px"><b style="font-size:14px">${spread(wakes) <= 60 ? 'Steady wake-ups ✓' : 'Wake-up is the one to steady'}</b><span class="small" style="font-weight:500;font-size:13px">Your wake-up times were within ${dur(spread(wakes))} of each other and lights out within ${dur(spread(beds))}. Aim for an hour or less on wake-ups, weekends too.</span></div>` : L.length ? '<p class="small">After 3 nights, you\'ll see how steady your times are.</p>' : ''}
+    ${!slOn() ? '' : there ? `<p style="font-size:14px;font-weight:700">You're at your goal time. Now just keep it steady.</p>` : `<div><div class="between" style="font-size:14px;font-weight:700"><span>On time since ${short(run.from)}</span><span style="color:#4E4E56">${run.on} of 5</span></div>${bar(run.on / 5, '#6A57C6', '#EDE8FB')}<p class="small" style="margin-top:4px;font-weight:500">${run.n >= 7 && run.on <= 2 ? 'This target may be too early right now. Moving it later is fine.' : `At 5 of 7 nights, lights out moves to ${hm(Math.max(nm(g), nm(cur) - 15))}.`}</p></div>`}
+    <button class="pill" data-act="sleepSetup">${slOn() ? 'Edit sleep plan' : 'Set up sleep plan'}</button>
+  </section>`;
+}
+
 /* ---------- TODAY ---------- */
 function renderToday() {
   const s = viewDate, d = day(s), sc = score(s), cd = cycleDay(s), ph = phase(cd);
@@ -567,6 +649,7 @@ function renderToday() {
     <div class="row" style="gap:6px"><button class="round" style="width:44px;height:44px;border:1.5px solid #CFCDC6;background:#fff" data-act="shiftDay" data-arg="-1" aria-label="Previous day"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><button class="round" style="width:44px;height:44px;border:1.5px solid #CFCDC6;background:#fff;${isToday ? 'opacity:.35' : ''}" data-act="shiftDay" data-arg="1" aria-label="Next day" ${isToday ? 'disabled' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
   </header>
   ${briefCard(s)}
+  ${sleepTile(s)}
   ${ironTile(s)}
   <section class="card" style="border-radius:20px;align-items:center;padding:20px 16px 16px" aria-label="Today's progress">
     <div class="between" style="align-self:stretch"><span class="chip" style="background:#F2F0EA">${dayN >= 1 ? 'Week ' + week + ' · Day ' + dayN : 'Before day 1'}</span>${cycleChip}</div>
@@ -631,8 +714,9 @@ function renderToday() {
   ${summaryCard()}
   <section class="card" aria-label="Evening habits" style="gap:4px">
     <div class="between"><h2>Wind-down</h2><span class="small">Lights out ${bedTime(s)}</span></div>
-    <button class="listbtn" style="border-top:none" data-act="habit" data-arg="windDown">${chk(d.habits.windDown, 'var(--lavD)')}<span class="t15">Lights out on time</span></button>
+    <button class="listbtn" style="border-top:none" data-act="habit" data-arg="windDown">${chk(d.habits.windDown, 'var(--lavD)')}<span style="display:flex;flex-direction:column"><span class="t15">Lights out on time</span>${slOn() ? '<span class="small" style="font-weight:500">Fills in from your next morning check-in</span>' : ''}</span></button>
     <button class="listbtn" data-act="habit" data-arg="phoneAway">${chk(d.habits.phoneAway, 'var(--lavD)')}<span class="t15">Phone on the charger, away from bed</span></button>
+    ${isToday && slOn() && !((d.wind || {}).done) ? `<button class="pill" data-act="windOpen">Start wind-down</button>` : ''}
   </section>
   </div>`;
 }
@@ -674,7 +758,7 @@ function morningBrief(t) {
     if (st < stMax * 0.5) items.push([3.5, '#B8436F', 'Stretching ' + st + ' of ' + stMax + ' routines', 'Pick just one today. The morning one takes 5 minutes.']);
     // sleep
     const lo = logged.filter(k => S.days[k].habits && S.days[k].habits.windDown).length, td = S.days[t], sl = td && td.am && Number(td.am.sleepH);
-    if ((sl && sl < 7) || lo < logged.length / 2) items.push([sl && sl < 6.5 ? 7.5 : 4.5, '#463E66', sl && sl < 7 ? 'Only ' + sl + ' h sleep last night' : 'Lights out on time ' + lo + ' of ' + logged.length + ' nights', 'Phone on the charger at ' + addMin(bedTime(t), -30) + ', lights out ' + bedTime(t) + '.' + (sl && sl < 6.5 && gym ? ' Fine to go a bit lighter in the gym.' : '')]);
+    if ((sl && sl < 7) || lo < logged.length / 2) items.push([sl && sl < 6.5 ? 7.5 : 4.5, '#463E66', sl && sl < 7 ? 'Only ' + sl + ' h sleep last night' : 'Lights out on time ' + lo + ' of ' + logged.length + ' nights', 'Start winding down at ' + addMin(bedTime(t), -45) + ', lights out ' + bedTime(t) + '.' + (sl && sl < 6.5 && gym ? ' Fine to go a bit lighter in the gym.' : '')]);
   }
   if (ph && ph.key === 'pms' && S.settings.prefs.pms) items.push([6.5, '#B8436F', 'Hold-steady week', 'A bit more food is planned in. Cravings are normal, have your evening snack.']);
   const iron = ironBrief(t, new Date()); if (iron) items.push(iron);
@@ -737,7 +821,7 @@ function restOfDay(t, now) {
   else if (sp >= sg) items.push([1, '#C9822F', 'Steps goal reached ✓', sp.toLocaleString('en-US') + ' steps today.']);
   // stretching + wind-down in the evening
   if (m >= 1140 && !d.routines.evening) items.push([4, '#B8436F', 'Evening stretch still to do', 'Do it while you wind down, it takes about 13 minutes.']);
-  if (m >= bed - 180) items.push([m >= bed - 60 ? 8.5 : 4.5, '#463E66', 'Wind down at ' + hm(bed - 30), 'Phone on the charger then, lights out ' + bedTime(t) + '. Tomorrow starts on time.']);
+  if (m >= bed - 180) items.push([m >= bed - 60 ? 8.5 : 4.5, '#463E66', 'Wind down at ' + hm(bed - 45), 'Tomorrow\'s list, stretch, phone away. Lights out ' + bedTime(t) + '.']);
   const iron = ironBrief(t, now); if (iron) items.push(iron);
   items.sort((a, b) => b[0] - a[0]);
   return {items:items.slice(0, 4), behind};
@@ -869,10 +953,13 @@ function mealAddItem(id, n, p, x) {
   saveDay(viewDate);
 }
 function scale(name, field, val, max, min) { min = min || 1; let h = ''; for (let i = min; i <= max; i++) h += `<button class="${val === i ? 'on' : ''}" data-act="${name}" data-arg="${field}|${i}">${i}</button>`; return `<div class="choices">${h}</div>`; }
+const slText = am => { const n = slMin(am); return n != null ? 'About ' + dur(Math.round(n / 5) * 5) + ' of sleep, counting 15 min to fall asleep.' : am.bed && am.wake ? 'Those times don\'t look right. Check them again.' : am.sleepH ? am.sleepH + ' h logged earlier.' : 'Add both times and the app works out your sleep.'; };
 function amSheet() {
-  const d = day(viewDate);
+  const d = day(viewDate), yd = addDays(viewDate, -1), wd = (S.days[yd] || {}).wind || {};
   openSheet(`<div class="between"><h2 style="font-size:20px">Morning check-in</h2><button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <label class="f">Hours slept<input type="number" inputmode="decimal" step="0.25" min="0" max="14" data-field="am.sleepH" value="${esc(d.am.sleepH || '')}" placeholder="e.g. 7"></label>
+  <div class="grid2"><label class="f">Lights out<input type="time" data-field="am.bed" value="${esc(d.am.bed || '')}"></label><label class="f">Woke up<input type="time" data-field="am.wake" value="${esc(d.am.wake || '')}"></label></div>
+  <div class="choices">${[['bed', wd.done], ['bed', bedTime(yd)], ['wake', SL().wake]].filter(([k, v], i, a) => v && !d.am[k] && !(i === 1 && a[0][1] === v)).map(([k, v]) => `<button data-act="amTime" data-arg="${k}|${v}">${k === 'bed' ? 'Lights out' : 'Woke up'} ${v}</button>`).join('')}</div>
+  <p class="small" id="slDur" style="font-weight:600">${slText(d.am)}</p>
   <div><p class="small" style="margin-bottom:6px">Sleep quality</p>${scale('amSet', 'sleepQ', d.am.sleepQ, 5)}</div>
   ${S.settings.prefs.weight ? `<label class="f">Weight (kg, optional)<input type="number" inputmode="decimal" step="0.1" data-field="am.weight" value="${esc(d.am.weight || '')}" placeholder="e.g. 88.6"></label><p class="small">We use the weekly average, so daily ups and downs don't matter.</p>` : ''}
   <button class="btn" data-act="amDone">Save</button>`);
@@ -1255,7 +1342,7 @@ function rFinishMove() {
   if (R.idx >= rMoves().length - 1) { R.playing = false; completeRoutine(); } else rGo(R.idx + 1);
   render();
 }
-function completeRoutine() { const key = R.tab === 'split' ? 'evening' : R.tab; const d = day(todayStr()); d.routines[key] = true; saveDay(todayStr()); toast(ROUTINES[R.tab].label + ' routine done. Nice work.'); }
+function completeRoutine() { const key = R.tab === 'split' ? 'evening' : R.tab; const n = key === 'evening' ? nightDate() : todayStr(), d = day(n); d.routines[key] = true; saveDay(n); if (WD.on && key === 'evening') { tab = 'today'; windSheet(3); } else toast(ROUTINES[R.tab].label + ' routine done. Nice work.'); }
 setInterval(() => {
   if (!R.playing || tab !== 'routines') return;
   R.left -= 1;
@@ -1355,6 +1442,7 @@ function renderProgress() {
     <div class="grid2" style="gap:10px">${goals.map(g => `<div style="background:${g[6]};border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="row">${ring(56, 23, 8, [{pct:g[5], color:g[7], track:'#fff'}], `<b style="font-size:13px">${Math.round(Math.max(0, Math.min(1, g[5])) * 100)}%</b>`)}<span style="display:flex;flex-direction:column"><b style="font-size:14px;line-height:1.25">${g[0]}</b><span class="small" style="font-size:11px">${g[1]}</span></span></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:#fff;border-radius:14px;padding:8px 2px">${[['Start', g[2]], ['Now', g[3]], ['Goal', g[4]]].map(([l, v], i) => `<span style="display:flex;flex-direction:column"><span style="font-size:10.5px;font-weight:700;color:#5E5E66">${l}</span><b style="font-size:13px;${i === 1 ? 'color:' + g[7] : ''}">${g[8] && v !== '–' ? pk(v, true) : v}</b></span>`).join('')}</div></div>`).join('')}</div>
     <button class="pill" data-act="measSheet">Log split or toe-touch</button>
   </section>
+  ${sleepCard()}
   ${ironCard()}
   <section class="card" style="border-radius:20px;gap:14px" aria-label="This week">
     <div class="row" style="gap:16px">${ring(92, 38, 12, [{pct:cons, color:'#5B4BA6'}], `<b style="font-size:22px">${Math.round(cons * 100)}%</b>`)}<div><p class="small" style="font-size:13px">Week ${weekOf(t)} so far</p><p style="font-size:18px;font-weight:800">Consistency</p><p class="small" style="font-weight:500;font-size:14px">${S.settings.prefs.minimum ? 'Minimum versions count as full wins.' : 'Planned vs. done.'}</p></div></div>
@@ -1413,7 +1501,7 @@ function renderSettings() {
     ['kcal', 'Energy target', 'Background only, never shown on Today', st.kcal.toLocaleString('en-US') + ' kcal', '#D9D6CE'],
     ['water', 'Water', st.waterOverride ? 'Your own target' : 'Follows your plan', fmtL(waterGoal(t)), '#4F7FCC'],
     ['steps', 'Steps', st.stepsOverride ? 'Your own target' : 'Follows your plan', stepsGoal(t).toLocaleString('en-US'), '#7FA6E0'],
-    ['bed', 'Lights out', st.bedOverride ? 'Your own time' : 'Moves earlier as weeks pass', bedTime(t), '#5B4BA6'],
+    ['bed', 'Lights out', slOn() ? 'Moves 15 min earlier after 5 good nights of 7' : st.bedOverride ? 'Your own time' : 'Moves earlier as weeks pass', bedTime(t), '#5B4BA6'],
     ['iron', 'Ferromax', 'Tablets per day. Check with your doctor first', String(IR().perDay), '#A8482F'],
     ['glass', 'Glass size', 'One tap on Today', st.glass + ' ml', '#7FA6E0'],
     ['bottle', 'Bottle size', 'The + button on Today', st.bottle + ' ml', '#3F6FB8']
@@ -1549,7 +1637,18 @@ const ACT = {
   amSheet: () => amSheet(), pmSheet: () => pmSheet(), stepsSheet: () => stepsSheet(), cycleSheet: () => cycleSheet(), measSheet: () => measSheet(),
   amSet: a => { const [f, v] = a.split('|'); day(viewDate).am[f] = Number(v); saveDay(viewDate); amSheet(); },
   pmSet: a => { const [f, v] = a.split('|'); day(viewDate).pm[f] = f === 'mood' ? v : Number(v); saveDay(viewDate); pmSheet(); },
-  amDone: () => { day(viewDate).am.done = true; saveDay(viewDate); closeSheet(); render(); toast('Morning check-in saved'); },
+  amDone: () => { const am = day(viewDate).am; if (am.bed && am.wake && slMin(am) == null) { toast('Check your sleep times first'); return; } am.done = true; saveDay(viewDate); const nx = viewDate === todayStr() ? sleepAdvance() : null; closeSheet(); render(); toast(nx ? '5 good nights! Lights out is now ' + nx : 'Morning check-in saved'); },
+  amTime: a => { const [k, v] = a.split('|'); day(viewDate).am[k] = v; saveSleepTimes(viewDate); amSheet(); },
+  sleepSetup: () => sleepSetup(),
+  sleepSave: () => { const b = document.getElementById('slBed').value, w = document.getElementById('slWake').value; if (!b || !w) { toast('Fill in both times'); return; } if (nm(b) < 1200 || nm(b) > 1740) { toast('Lights out should be between 20:00 and 05:00'); return; } if (toMin(w) < 240 || toMin(w) > 720) { toast('Wake-up should be between 04:00 and 12:00'); return; }
+    const on = slOn(), nd = nightDate(); SL().wake = w; const g = nm(goalBed()), t = on ? b : nm(b) <= g ? b : hm(Math.max(g, nm(b) - 15)); if (!on || t !== bedTime(nd)) setBed(t, nd); saveMeta(); closeSheet(); render(); toast('Lights out: ' + t); },
+  windOpen: () => { WD.on = true; windSheet(); },
+  windLate: () => { WD.on = true; windSheet(3); },
+  windNext: () => { const n = nightDate(); day(n).wind.list = true; saveDay(n); windSheet(); },
+  windStretch: () => { closeSheet(); tab = 'routines'; R = {tab:'evening', idx:0, left:ROUTINES.evening.moves[0][2], playing:false, done:{}}; window.scrollTo(0, 0); render(); },
+  windSkip: () => { const n = nightDate(); day(n).wind.skip = true; saveDay(n); windSheet(); },
+  windDone: () => { const n = nightDate(), d = day(n); d.wind = d.wind || {}; d.wind.done = now(); d.habits.phoneAway = true; saveDay(n); WD.on = false; closeSheet(); tab = 'today'; render(); toast('Good night. Sleep well.'); },
+  windClear: () => { const n = addDays(todayStr(), -1); day(n).wind.clear = true; saveDay(n); render(); },
   pmDone: () => { day(viewDate).pm.done = true; saveDay(viewDate); closeSheet(); render(); toast('Evening check-in saved. Sleep well.'); },
   ringCalendar: () => ringCalendar(),
   ringDay: a => { closeSheet(); tab = 'today'; viewDate = a; window.scrollTo(0, 0); render(); },
@@ -1587,7 +1686,7 @@ const ACT = {
     if (k === 'fat') st.fat = Math.max(30, Math.min(150, fatGoal() + 5 * n));
     if (k === 'water') st.waterOverride = Math.max(500, Math.min(4000, waterGoal(t) + 250 * n));
     if (k === 'steps') st.stepsOverride = Math.max(2000, Math.min(20000, stepsGoal(t) + 500 * n));
-    if (k === 'bed') { const [h, m] = bedTime(t).split(':').map(Number); let mins = (h < 12 ? h + 24 : h) * 60 + m + 15 * n; mins = Math.max(21 * 60 + 30, Math.min(26 * 60, mins)); st.bedOverride = pad(Math.floor(mins / 60) % 24) + ':' + pad(mins % 60); }
+    if (k === 'bed') { const [h, m] = bedTime(t).split(':').map(Number); let mins = (h < 12 ? h + 24 : h) * 60 + m + 15 * n; mins = Math.max(21 * 60 + 30, Math.min(26 * 60, mins)); const v = pad(Math.floor(mins / 60) % 24) + ':' + pad(mins % 60); if (slOn()) setBed(v, nightDate()); else st.bedOverride = v; }
     if (k === 'iron') { const i = IR(), nv = Math.max(1, Math.min(2, i.perDay + n)); if (nv !== i.perDay) { if (i.changedOn === t && i.prev === nv) { i.changedOn = null; i.prev = null; } else { i.prev = i.perDay; i.changedOn = t; } i.perDay = nv; } }
     if (k === 'glass') st.glass = Math.max(100, Math.min(600, st.glass + 50 * n));
     if (k === 'bottle') st.bottle = Math.max(250, Math.min(1500, st.bottle + 50 * n));
@@ -1619,11 +1718,13 @@ document.addEventListener('change', ev => {
   if (f === 'periodDate') { PENDING.periodDate = v; return; }
   if (f === 'ref.note') { const d = day(viewDate); if (d.workout && d.workout.ref) { d.workout.ref.note = v; saveDay(viewDate); } return; }
   if (f === 'steps') { day(viewDate).steps = Number(v) || 0; saveDay(viewDate); return; }
+  if (f === 'am.bed' || f === 'am.wake') { const d = day(viewDate); d.am[f.slice(3)] = v || null; saveSleepTimes(viewDate); const el = document.getElementById('slDur'); if (el) el.textContent = slText(d.am); return; }
   if (f.startsWith('am.') || f.startsWith('pm.')) { const [g, k] = f.split('.'); day(viewDate)[g][k] = k === 'note' ? v : (v === '' ? null : Number(v)); saveDay(viewDate); return; }
   if (f.startsWith('set|')) { const [, key, fld] = f.split('|'); const s = viewDate, w = wkState(s, curCode(s)); const r = w.sets[key] || {}; r[fld] = v === '' ? null : Number(v); w.sets[key] = r; saveDay(s); }
 });
 document.addEventListener('input', ev => {
   const fd = ev.target.dataset && ev.target.dataset.field;
+  if (fd === 'windTodo') { const n = nightDate(), d = day(n); d.wind = d.wind || {}; d.wind.todo = ev.target.value.slice(0, 1000); d.wind.clear = false; saveDay(n); return; }
   if (fd === 'quickNote') { QUICK = ev.target.value; return; }
   if (fd === 'aiNote') { AI.note = ev.target.value; const b = document.querySelector('[data-act="aiRun"]'); if (b && !AI.items && !AI.busy) { const off = !AI.img && !AI.note.trim(); b.disabled = off; b.style.opacity = off ? .5 : 1; } return; }
   if (fd && fd.startsWith('aiItem|')) { const [, i, k] = fd.split('|'); if (AI.items && AI.items[i]) AI.items[i][k] = k === 'p' ? Number(ev.target.value) || 0 : ev.target.value; const t = document.querySelector('[data-act="aiAdd"]'); if (t) t.textContent = 'Add · ' + Math.round(AI.items.reduce((a, f) => a + (Number(f.p) || 0), 0)) + ' g protein'; return; }
@@ -1642,9 +1743,9 @@ async function exportFile(name, data, type) {
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); S.lastBackup = todayStr(); saveMeta(); render(); } catch (e) { toast('Downloads are blocked here. Use Copy backup.'); }
 }
 function toCSV() {
-  const head = ['date','week','cycle_day','water_ml','protein_g','meals_on_plan','meals_off_plan','steps','sleep_h','sleep_q','weight','energy','mood','stress','cravings','workout','sets_done','walk_min','stretch_morning','stretch_after','stretch_evening','lights_out_on_time','score_pct','foods','carbs_g','fat_g','kcal','iron_tablets','stomach'];
+  const head = ['date','week','cycle_day','water_ml','protein_g','meals_on_plan','meals_off_plan','steps','sleep_h','sleep_q','weight','energy','mood','stress','cravings','workout','sets_done','walk_min','stretch_morning','stretch_after','stretch_evening','lights_out_on_time','score_pct','foods','carbs_g','fat_g','kcal','iron_tablets','stomach','lights_out','woke_up'];
   const lines = [head.join(',')];
-  Object.keys(S.days).sort().forEach(k => { const d = day(k); lines.push([k, weekOf(k), cycleDay(k) || '', waterTotal(d), protein(d), MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'on').length, MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'off').length, d.steps || '', d.am.sleepH || '', d.am.sleepQ || '', d.am.weight || '', d.pm.energy || '', d.pm.mood || '', d.pm.stress || '', d.pm.cravings || '', d.workout ? d.workout.session : '', workoutSets(d), d.workout && d.workout.walkDone ? d.workout.walkMin : '', d.routines.morning ? 1 : 0, d.routines.after ? 1 : 0, d.routines.evening ? 1 : 0, d.habits.windDown ? 1 : 0, Math.round(score(k).pct * 100), MEALS.map(m => mealItemsText(d.meals[m.id])).filter(Boolean).join(' / ').replace(/,/g, ';'), macros(d, k).c, macros(d, k).f, macros(d, k).k, ironOf(d).length || '', ((d.iron && d.iron.stomach) || []).join(' ')].join(',')); });
+  Object.keys(S.days).sort().forEach(k => { const d = day(k); lines.push([k, weekOf(k), cycleDay(k) || '', waterTotal(d), protein(d), MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'on').length, MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'off').length, d.steps || '', d.am.sleepH || '', d.am.sleepQ || '', d.am.weight || '', d.pm.energy || '', d.pm.mood || '', d.pm.stress || '', d.pm.cravings || '', d.workout ? d.workout.session : '', workoutSets(d), d.workout && d.workout.walkDone ? d.workout.walkMin : '', d.routines.morning ? 1 : 0, d.routines.after ? 1 : 0, d.routines.evening ? 1 : 0, d.habits.windDown ? 1 : 0, Math.round(score(k).pct * 100), MEALS.map(m => mealItemsText(d.meals[m.id])).filter(Boolean).join(' / ').replace(/,/g, ';'), macros(d, k).c, macros(d, k).f, macros(d, k).k, ironOf(d).length || '', ((d.iron && d.iron.stomach) || []).join(' '), d.am.bed || '', d.am.wake || ''].join(',')); });
   return lines.join('\n');
 }
 
@@ -1701,7 +1802,8 @@ function importFromURL() {
 
 /* ---------- boot ---------- */
 fetch('bodymap.json').then(r => r.json()).then(b => { BODY = b; if (tab === 'workout') { const y = window.scrollY; render(); window.scrollTo(0, y); } }).catch(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && viewDate > todayStr()) viewDate = todayStr(); if (!document.hidden && tab === 'today') render(); });
+let lastToday = todayStr();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (viewDate > todayStr() || (viewDate === lastToday && lastToday !== todayStr())) viewDate = todayStr(); lastToday = todayStr(); } if (!document.hidden && tab === 'today') render(); });
 importFromURL();
 render();
 initSync();
