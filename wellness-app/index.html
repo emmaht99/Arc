@@ -441,6 +441,116 @@ function ringCalendar() {
 }
 function closeSheet() { stopScan(); document.getElementById('sheet').innerHTML = ''; tutorial = null; }
 
+/* ---------- iron (27 Dec 2026): tablet log, timing, stomach check, ferritin goal ---------- */
+const IRON_FROM = '2026-12-27', IRON_C = '#A8482F';
+const LEAF = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#5E7A1E" role="img" aria-label="Iron-rich" style="vertical-align:-1px;margin-left:4px"><path d="M20 3C10 3 4 8 4 15c0 1.6.4 3 1 4.200C7 14 11 11 15 9.500 11 12.500 8 16 6.800 21c1 .6 2.500 1 4.200 1C18 22 21 14 20 3z"/></svg>';
+const X_BTN = '<button class="round" style="width:44px;height:44px;background:#ECEAE3" data-act="closeSheetRender" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+const STOMACH = [['ok', 'Fine'], ['nausea', 'Nausea'], ['constipation', 'Constipation'], ['diarrhoea', 'Diarrhoea'], ['pain', 'Stomach pain']];
+/* accessor, so older saved data and restored backups get the defaults too */
+function IR() { const st = S.settings; const i = st.iron = st.iron || {}; if (!i.perDay) i.perDay = 1; if (!i.goal) i.goal = 100; if (!i.tests) i.tests = [{date:null, v:20}]; return i; }
+const ironOf = d => (d && d.iron && d.iron.t) || [];
+const tabs = n => n + ' tablet' + (n === 1 ? '' : 's');
+const IRON_FOOD = /lentil|linse|tofu|tempeh|edamame|chickpea|kikert|hummus|falafel|dal\b|dhal|daal|\bbeans?\b|bønne|pumpkin ?seed|gresskarkjerne/i;
+const IRON_NOT = /(green|coffee|jelly|vanilla|runner|string) beans?|(kaffe|vanilje|aspargess?|haricot vert|brekk)bønne|grønne bønner|bean sprout/ig;
+const ironRich = v => !!(v && v.status !== 'skip' && (v.items || []).some(f => IRON_FOOD.test(String(f.n).replace(IRON_NOT, ''))));
+const ironMeals = d => MEALS.filter(m => ironRich(d.meals[m.id])).length;
+/* when to take the next one. Gaps between her meals (11:00, 14:30, 17:30): on waking, 13:00, 16:00; a second tablet about 20:00 */
+function ironNext(s, now) {
+  const n = IR().perDay, k = ironOf(S.days[s]).length, m = now.getHours() * 60 + now.getMinutes();
+  if (k >= n) return {done:true};
+  if (k === 0) {
+    if (m < 600) return {go:true, text:'Empty stomach, with water'};
+    if (m < 780) return {late:true, text:'Next good time: about 13:00', tip:'Take it around 13:00, between lunch and your snack.'};
+    if (m < 825) return {go:true, late:true, text:'Good time now, before your snack', tip:'Now is a good gap, before your 14:30 snack.'};
+    if (m < 960) return {late:true, text:'Next good time: about 16:00', tip:'Take it around 16:00, between your snack and dinner.'};
+    if (m < 1005) return {go:true, late:true, text:'Good time now, before dinner', tip:'Now is a good gap, before dinner.'};
+    if (n === 1) return {over:true, late:true, text:'Missed today? Carry on tomorrow', tip:'No need to catch up. Just carry on tomorrow, and don\'t take two.'};
+  }
+  if (m < 1170) return {wait:k > 0, late:k === 0, text:'Evening tablet about 20:00', tip:'Skip the one you missed and just take the evening one, around 20:00.'};
+  if (m < 1290) return {go:true, late:true, text:'Evening tablet: good time now', tip:'Now is a good gap, between dinner and your evening snack.'};
+  return {over:true, late:true, text:'Missed one? Carry on tomorrow', tip:'No need to catch up. Just carry on tomorrow, and don\'t take two.'};
+}
+function ironBrief(t, now) {
+  const m = now.getHours() * 60 + now.getMinutes(), N = ironNext(t, now); if (N.done || !N.late || m < 600) return null;
+  return [N.over ? 3 : 8.2, IRON_C, N.over ? 'Iron not logged today' : ironOf(S.days[t]).length ? 'Second iron tablet' : 'Iron not taken yet', N.tip];
+}
+const ironStart = () => Object.keys(S.days).filter(k => ironOf(S.days[k]).length).sort()[0] || null;
+const ironChecking = s => { const c = IR().changedOn; return !!c && diffDays(c, s) >= 0 && diffDays(c, s) < 14; };
+/* blood test reminder: from 1 March 2027 until a date or a new result is added */
+function ironTest(t) {
+  const i = IR();
+  if (i.testDate) { return t < i.testDate ? {soon:diffDays(t, i.testDate) <= 7, text:'Blood test ' + short(i.testDate), btn:'Change'} : {soon:true, text:'Got your blood test result?', btn:'Add result'}; }
+  if (i.tests.length === 1) return t >= '2027-03-01' ? {soon:true, text:'Time to book your ferritin test', btn:'Add date'} : {soon:false, text:'Next blood test: spring', btn:'Add date'};
+  return {soon:false, text:'Ask your doctor when to test again', btn:'Add date'};
+}
+function ironTile(s) {
+  if (s < IRON_FROM) return '';
+  const d = day(s), i = IR(), tk = ironOf(d), k = tk.length, isT = s === todayStr(), N = isT ? ironNext(s, new Date()) : {}, last = tk[k - 1], done = k >= i.perDay;
+  const from = last ? addMin(last, 60) : null, waiting = isT && last && toMin(now()) >= toMin(last) && toMin(now()) < toMin(last) + 60;
+  const l1 = waiting ? 'Coffee, tea and dairy from ' + from : done ? (last ? 'Taken at ' + tk.filter(Boolean).join(' and ') : 'Taken') : !isT ? (k ? k + ' of ' + i.perDay + ' logged' : 'Not logged') : N.text;
+  const im = ironMeals(d), T = isT ? ironTest(s) : {}, sc = d.iron && d.iron.stomach && d.iron.stomach.length;
+  return `<section class="tile" style="background:var(--sandG);gap:8px" aria-label="Iron">
+    <div class="row" style="gap:12px">
+      <button data-act="ironSheet" style="flex:1;display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:none;border:none;padding:0;min-height:48px;justify-content:center" aria-label="Ferromax details">
+        <span class="t15">Ferromax · ${tabs(i.perDay)}</span><span class="small" style="font-size:13px;color:#5F4322">${l1}</span></button>
+      ${i.perDay > 1 ? `<b style="font-size:13px;color:#5F4322">${k} of ${i.perDay}</b>` : ''}
+      <button class="round" data-act="ironTake" aria-pressed="${done}" aria-label="${done ? 'Taken' : 'Log a tablet'}" style="background:${done ? IRON_C : '#fff'};border:2px solid ${IRON_C}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${done ? '#fff' : IRON_C}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="${done ? 'M5 12l5 5L20 7' : 'M12 5v14M5 12h14'}"/></svg></button>
+    </div>
+    ${im ? `<span class="small" style="color:#4A5226">${LEAF.replace('margin-left:4px', 'margin-right:4px')}${im} iron-rich meal${im > 1 ? 's' : ''} today</span>` : ''}
+    ${ironChecking(s) && k && !sc ? `<button class="pill" style="border:none;min-height:44px" data-act="ironSheet">How's your stomach today?</button>` : ''}
+    ${T.soon ? `<div class="between" style="background:#fff;border-radius:14px;padding:6px 6px 6px 12px"><span style="font-size:14px;font-weight:700">${T.text}</span><button class="pill" style="min-height:44px" data-act="ironTests">${T.btn}</button></div>` : ''}
+  </section>`;
+}
+function ironSheet() {
+  const s = viewDate, d = day(s), i = IR(), tk = ironOf(d), st = (d.iron && d.iron.stomach) || [], bad = st.some(x => x !== 'ok');
+  openSheet(`<div class="between"><h2 style="font-size:20px">Ferromax</h2>${X_BTN}</div>
+  <div class="between"><span class="t15">${tk.length ? tk.length + ' of ' + i.perDay + ' taken' + (tk.filter(Boolean).length ? ' · ' + tk.filter(Boolean).join(', ') : '') : 'Not logged ' + (s === todayStr() ? 'yet today' : 'this day')}</span>${tk.length ? '<button class="pill" data-act="ironUndo">Undo last</button>' : ''}</div>
+  <div><p class="t15" style="margin-bottom:8px">How's your stomach? <span class="small">Optional</span></p><div class="choices">${STOMACH.map(([k, l]) => `<button class="${st.includes(k) ? 'on' : ''}" aria-pressed="${st.includes(k)}" data-act="ironStomach" data-arg="${k}">${l}</button>`).join('')}</div></div>
+  ${bad ? `<p style="font-size:14px;background:var(--sandG);border-radius:16px;padding:12px">${ironChecking(s) && i.prev && i.prev < i.perDay ? 'If this keeps bothering you, go back to ' + tabs(i.prev) + ' a day and talk to your pharmacist.' : 'Taking it with food can help. If it keeps bothering you, talk to your pharmacist.'}</p>` : ''}
+  <p style="font-size:14px"><b>Contact a doctor straight away</b> for severe stomach pain, vomiting, or black tarry or bloody stools. In Norway, call 116 117, or 113 if it's an emergency. Iron can turn stools dark, but not tarry.</p>
+  <div class="card" style="box-shadow:none;gap:6px;font-size:14px"><b>Good to know</b><span>Swallow it whole with water, between meals.</span><span>Missed one? Never take a double dose.</span><span>Keep coffee, tea and dairy about an hour away (rule of thumb).</span><span>${LEAF.replace('margin-left:4px', 'margin-right:4px')}marks lentils, beans, tofu and pumpkin seeds. Aim for 1–2 meals a day, with peppers, citrus or kiwi to help you absorb the iron.</span></div>
+  <p class="small">Tablets per day: ${i.perDay}. Change it in Settings, after checking with your doctor or pharmacist. Keep tablets away from children.</p>
+  <button class="btn" data-act="closeSheetRender">Done</button>`);
+}
+function ironTests() {
+  const i = IR();
+  openSheet(`<div class="between"><h2 style="font-size:20px">Ferritin blood tests</h2>${X_BTN}</div>
+  <label class="f">New result (µg/L)<input type="number" inputmode="decimal" id="irV" placeholder="e.g. 45"></label>
+  <label class="f">Date of the test<input type="date" id="irD" value="${i.testDate && i.testDate <= todayStr() ? i.testDate : todayStr()}" max="${todayStr()}"></label>
+  <button class="btn" data-act="ironTestSave">Save result</button>
+  <label class="f">Next test, if you have a date<input type="date" id="irN" value="${i.testDate && i.testDate > todayStr() ? i.testDate : ''}" min="${todayStr()}"></label>
+  <button class="btn ghost" data-act="ironNextSave">Save next test date</button>
+  <div><p class="t15">Results</p>${i.tests.map((x, n) => `<div class="between" style="min-height:48px;border-top:1px solid #F1EFE9"><span style="font-size:14px;font-weight:700">${x.v} <span class="small">${x.date ? nice(x.date) + ' ' + x.date.slice(0, 4) : 'Starting point'}</span></span>${x.date ? `<button class="pill" data-act="ironTestDel" data-arg="${n}">Remove</button>` : ''}</div>`).join('')}</div>`);
+}
+function ironStats() {
+  const t = todayStr(), a = ironStart(); if (!a) return null;
+  let n = 0, hit = 0, tot = 0; const st = {};
+  for (let k = a; k <= t; k = addDays(k, 1)) { const d = S.days[k], c = ironOf(d).length; if (k === t && !c) break; n++; if (c) hit++; tot += c; ((d && d.iron && d.iron.stomach) || []).forEach(x => st[x] = (st[x] || 0) + 1); }
+  return {from:a, n, hit, tot, st};
+}
+function ironSummary() {
+  const i = IR(), q = ironStats(), L = ['Iron summary, ' + nice(todayStr()) + ' ' + todayStr().slice(0, 4), '', 'Ferromax 65 mg, ' + tabs(i.perDay) + ' a day' + (i.changedOn ? ' (changed from ' + i.prev + ' on ' + short(i.changedOn) + ')' : '')];
+  if (q) { L.push('Logged on ' + q.hit + ' of ' + q.n + ' days since ' + short(q.from) + ', ' + tabs(q.tot) + ' in total'); const b = STOMACH.filter(([k]) => q.st[k]); L.push('Stomach: ' + (b.length ? b.map(([k, l]) => l.toLowerCase() + ' ' + q.st[k] + ' day' + (q.st[k] > 1 ? 's' : '')).join(', ') : 'nothing logged')); }
+  L.push('Ferritin (µg/L): ' + i.tests.map(x => x.v + (x.date ? ' (' + short(x.date) + ' ' + x.date.slice(0, 4) + ')' : ' (start)')).join(', ') + '. My goal: ' + i.goal);
+  const ps = (S.cycle.starts || []).slice().sort().slice(-6); if (ps.length) L.push('Period starts: ' + ps.map(short).join(', '));
+  return L.join('\n');
+}
+function ironWeeks() { const a = ironStart(), by = {}; if (!a) return []; Object.keys(S.days).filter(k => k >= mondayOf(a)).sort().forEach(k => { const e = S.days[k].pm && Number(S.days[k].pm.energy); if (e) (by[mondayOf(k)] = by[mondayOf(k)] || []).push(e); }); return Object.keys(by).sort().map(k => [k, avg(by[k])]).slice(-8); }
+function ironCard() {
+  const i = IR(), ts = i.tests, v = ts[ts.length - 1].v, v0 = ts[0].v, q = ironStats(), T = ironTest(todayStr()), top = Math.max(i.goal, ...ts.map(x => x.v)) * 1.1, W = 320, H = 130;
+  const X = n => 40 + n * (W - 70) / Math.max(1, ts.length - (ts.length > 1 ? 1 : 0)), Y = x => 10 + (1 - x / top) * (H - 34), wk = ironWeeks();
+  return `<section class="card" style="border-radius:20px" aria-label="Ferritin">
+    <div class="between"><h2>Ferritin</h2><span class="small">Only blood tests count here</span></div>
+    <p style="font-size:28px;font-weight:800">${v} <span style="font-size:14px;color:#5F4322">${v >= i.goal ? 'goal of ' + i.goal + ' reached' : 'goal ' + i.goal}${ts.length > 1 ? ' · started at ' + v0 : ''}</span></p>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Ferritin results: ${ts.map(x => x.v).join(', ')}. Goal ${i.goal}"><line x1="34" x2="${W - 6}" y1="${Y(i.goal)}" y2="${Y(i.goal)}" stroke="#D9A08F" stroke-width="2" stroke-dasharray="5 5"/><line x1="34" x2="${W - 6}" y1="${Y(0)}" y2="${Y(0)}" stroke="#F1EFE9"/><text x="0" y="${Y(i.goal) + 4}" font-size="11" font-weight="600" fill="#5E5E66">${i.goal}</text><text x="0" y="${Y(0) + 4}" font-size="11" font-weight="600" fill="#5E5E66">0</text><polyline points="${ts.map((x, n) => X(n) + ',' + Y(x.v)).join(' ')}" fill="none" stroke="${IRON_C}" stroke-width="3"/>${ts.map((x, n) => `<circle cx="${X(n)}" cy="${Y(x.v)}" r="5.500" fill="#fff" stroke="${IRON_C}" stroke-width="3"/><text x="${X(n)}" y="${Y(x.v) - 11}" font-size="12" font-weight="800" fill="#26262B" text-anchor="middle">${x.v}</text>${ts.length <= 6 || n === 0 || n === ts.length - 1 ? `<text x="${X(n)}" y="${H - 4}" font-size="11" font-weight="600" fill="#5E5E66" text-anchor="middle">${x.date ? short(x.date) : 'Start'}</text>` : ''}`).join('')}</svg>
+    ${v >= i.goal ? '<p style="font-size:14px">Ask your doctor whether to keep taking iron before you continue.</p>' : ts.length > 1 ? '<p class="small">Go through the result with your doctor before changing your dose.</p>' : ''}
+    <p style="font-size:14px;font-weight:700">${T.text}</p>
+    ${q ? `<div><div class="between" style="font-size:14px;font-weight:700"><span>Days with a tablet</span><span style="color:#4E4E56">${q.hit} of ${q.n}</span></div>${bar(q.hit / Math.max(1, q.n), IRON_C, '#F8E7DF')}</div>` : '<p class="small">Log your first tablet on Today to start counting.</p>'}
+    ${wk.length >= 3 ? `<div><p style="font-size:14px;font-weight:700;margin-bottom:6px">Your energy, weekly average</p>${wk.map(([k, e]) => `<div style="display:grid;grid-template-columns:56px minmax(0,1fr) 40px;gap:8px;align-items:center;min-height:22px"><span class="small">${short(k)}</span>${bar(e / 5, '#9DB53A', '#F0F4DA')}<b style="font-size:12px;text-align:right">${e.toFixed(1)}/5</b></div>`).join('')}<p class="small" style="margin-top:4px">Many things affect energy, so this isn't proof the iron is working.</p></div>` : ''}
+    <div class="grid2" style="gap:8px"><button class="pill" data-act="ironTests">Blood tests</button><button class="pill" data-act="ironGP">Summary for GP</button></div>
+  </section>`;
+}
+
 /* ---------- TODAY ---------- */
 function renderToday() {
   const s = viewDate, d = day(s), sc = score(s), cd = cycleDay(s), ph = phase(cd);
@@ -449,7 +559,7 @@ function renderToday() {
   const week = weekOf(s), dayN = diffDays(startD(), s) + 1;
   const msg = sc.n === 0 ? 'Showing up is the whole goal today.' : wt >= wg ? 'Water goal done. That counts.' : sc.pct >= 0.75 ? 'Strong day. Keep it gentle from here.' : sc.pct >= 0.4 ? 'Good going. One small thing at a time.' : 'Every tick counts, minimum versions too.';
   const cycleChip = S.settings.prefs.cycle ? `<button class="chip" data-act="cycleSheet" style="background:var(--pinkG);border:none;min-height:32px">${cd ? 'Cycle day ' + cd + ' · ' + ph.name : 'Cycle · log'}</button>` : '';
-  const meals = MEALS.filter(m => !m.old || (d.meals[m.id] && d.meals[m.id].status)).map(m => { const v = d.meals[m.id]; const st = v && v.status; return `<button class="listbtn" style="border-top:none;min-height:48px" data-act="mealSheet" data-arg="${m.id}"><span style="flex:1;display:flex;flex-direction:column"><span class="t15" style="font-size:14px">${m.name}</span><span class="small" style="color:#4A5226">${st === 'skip' ? 'Skipped' : st ? (mealItemsText(v) ? esc(mealItemsText(v)) : (st === 'on' ? 'On plan' : 'Off plan')) + ' · ' + v.protein + ' g' : m.time}</span></span><span class="round" style="width:40px;height:40px;background:${st === 'on' ? 'var(--greenD)' : st === 'off' ? '#C9822F' : st === 'skip' ? '#CFCDC6' : '#C7D77C'}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${st ? '#fff' : '#26262B'}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${st ? 'M5 12l5 5L20 7' : 'M12 5v14M5 12h14'}"/></svg></span></button>`; }).join('');
+  const meals = MEALS.filter(m => !m.old || (d.meals[m.id] && d.meals[m.id].status)).map(m => { const v = d.meals[m.id]; const st = v && v.status; return `<button class="listbtn" style="border-top:none;min-height:48px" data-act="mealSheet" data-arg="${m.id}"><span style="flex:1;display:flex;flex-direction:column"><span class="t15" style="font-size:14px">${m.name}${ironRich(v) ? LEAF : ''}</span><span class="small" style="color:#4A5226">${st === 'skip' ? 'Skipped' : st ? (mealItemsText(v) ? esc(mealItemsText(v)) : (st === 'on' ? 'On plan' : 'Off plan')) + ' · ' + v.protein + ' g' : m.time}</span></span><span class="round" style="width:40px;height:40px;background:${st === 'on' ? 'var(--greenD)' : st === 'off' ? '#C9822F' : st === 'skip' ? '#CFCDC6' : '#C7D77C'}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${st ? '#fff' : '#26262B'}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${st ? 'M5 12l5 5L20 7' : 'M12 5v14M5 12h14'}"/></svg></span></button>`; }).join('');
   const rout = [['morning','Morning'],['after','After work'],['evening','Evening']].map(([k, l]) => `<button class="listbtn" style="border-top:none;min-height:44px" data-act="toggleRoutine" data-arg="${k}">${chk(d.routines[k], 'var(--pinkD)')}<span class="t15" style="font-size:14px">${l}</span></button>`).join('');
   const pct = Math.min(1, wt / wg);
   app.innerHTML = `<div class="stack">
@@ -458,6 +568,7 @@ function renderToday() {
     <div class="row" style="gap:6px"><button class="round" style="width:44px;height:44px;border:1.5px solid #CFCDC6;background:#fff" data-act="shiftDay" data-arg="-1" aria-label="Previous day"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><button class="round" style="width:44px;height:44px;border:1.5px solid #CFCDC6;background:#fff;${isToday ? 'opacity:.35' : ''}" data-act="shiftDay" data-arg="1" aria-label="Next day" ${isToday ? 'disabled' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#26262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
   </header>
   ${briefCard(s)}
+  ${ironTile(s)}
   <section class="card" style="border-radius:20px;align-items:center;padding:20px 16px 16px" aria-label="Today's progress">
     <div class="between" style="align-self:stretch"><span class="chip" style="background:#F2F0EA">${dayN >= 1 ? 'Week ' + week + ' · Day ' + dayN : 'Before day 1'}</span>${cycleChip}</div>
     ${ring(220, 96, 18, [{pct:sc.pct, color:'#5B4BA6'}, {pct:wt / wg, color:'#4F7FCC'}, {pct:pr / S.settings.protein, color:'#9DB53A'}], `<b style="font-size:28px;font-weight:800">${Math.round(sc.pct * 100)}%</b><span class="small">today</span>`)}
@@ -567,6 +678,7 @@ function morningBrief(t) {
     if ((sl && sl < 7) || lo < logged.length / 2) items.push([sl && sl < 6.5 ? 7.5 : 4.5, '#463E66', sl && sl < 7 ? 'Only ' + sl + ' h sleep last night' : 'Lights out on time ' + lo + ' of ' + logged.length + ' nights', 'Phone on the charger at ' + addMin(bedTime(t), -30) + ', lights out ' + bedTime(t) + '.' + (sl && sl < 6.5 && gym ? ' Fine to go a bit lighter in the gym.' : '')]);
   }
   if (ph && ph.key === 'pms' && S.settings.prefs.pms) items.push([6.5, '#B8436F', 'Hold-steady week', 'A bit more food is planned in. Cravings are normal, have your evening snack.']);
+  const iron = ironBrief(t, new Date()); if (iron) items.push(iron);
   items.sort((a, b) => b[0] - a[0]);
   return {items:items.slice(0, 4), n:logged.length};
 }
@@ -627,6 +739,7 @@ function restOfDay(t, now) {
   // stretching + wind-down in the evening
   if (m >= 1140 && !d.routines.evening) items.push([4, '#B8436F', 'Evening stretch still to do', 'Do it while you wind down, it takes about 10 minutes.']);
   if (m >= bed - 180) items.push([m >= bed - 60 ? 8.5 : 4.5, '#463E66', 'Wind down at ' + hm(bed - 30), 'Phone on the charger then, lights out ' + bedTime(t) + '. Tomorrow starts on time.']);
+  const iron = ironBrief(t, now); if (iron) items.push(iron);
   items.sort((a, b) => b[0] - a[0]);
   return {items:items.slice(0, 4), behind};
 }
@@ -1243,6 +1356,7 @@ function renderProgress() {
     <div class="grid2" style="gap:10px">${goals.map(g => `<div style="background:${g[6]};border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="row">${ring(56, 23, 8, [{pct:g[5], color:g[7], track:'#fff'}], `<b style="font-size:13px">${Math.round(Math.max(0, Math.min(1, g[5])) * 100)}%</b>`)}<span style="display:flex;flex-direction:column"><b style="font-size:14px;line-height:1.25">${g[0]}</b><span class="small" style="font-size:11px">${g[1]}</span></span></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:#fff;border-radius:14px;padding:8px 2px">${[['Start', g[2]], ['Now', g[3]], ['Goal', g[4]]].map(([l, v], i) => `<span style="display:flex;flex-direction:column"><span style="font-size:10.5px;font-weight:700;color:#5E5E66">${l}</span><b style="font-size:13px;${i === 1 ? 'color:' + g[7] : ''}">${g[8] && v !== '–' ? pk(v, true) : v}</b></span>`).join('')}</div></div>`).join('')}</div>
     <button class="pill" data-act="measSheet">Log split or toe-touch</button>
   </section>
+  ${ironCard()}
   <section class="card" style="border-radius:20px;gap:14px" aria-label="This week">
     <div class="row" style="gap:16px">${ring(92, 38, 12, [{pct:cons, color:'#5B4BA6'}], `<b style="font-size:22px">${Math.round(cons * 100)}%</b>`)}<div><p class="small" style="font-size:13px">Week ${weekOf(t)} so far</p><p style="font-size:18px;font-weight:800">Consistency</p><p class="small" style="font-weight:500;font-size:14px">${S.settings.prefs.minimum ? 'Minimum versions count as full wins.' : 'Planned vs. done.'}</p></div></div>
     ${planned.map(p => `<div><div class="between" style="font-size:14px;font-weight:700"><span>${p[0]}</span><span style="color:#4E4E56">${p[1]} of ${p[2]}</span></div>${bar(p[2] ? p[1] / p[2] : 0, p[3], p[4])}</div>`).join('')}
@@ -1301,6 +1415,7 @@ function renderSettings() {
     ['water', 'Water', st.waterOverride ? 'Your own target' : 'Follows your plan', fmtL(waterGoal(t)), '#4F7FCC'],
     ['steps', 'Steps', st.stepsOverride ? 'Your own target' : 'Follows your plan', stepsGoal(t).toLocaleString('en-US'), '#7FA6E0'],
     ['bed', 'Lights out', st.bedOverride ? 'Your own time' : 'Moves earlier as weeks pass', bedTime(t), '#5B4BA6'],
+    ['iron', 'Ferromax', 'Tablets per day. Check with your doctor first', String(IR().perDay), '#A8482F'],
     ['glass', 'Glass size', 'One tap on Today', st.glass + ' ml', '#7FA6E0'],
     ['bottle', 'Bottle size', 'The + button on Today', st.bottle + ' ml', '#3F6FB8']
   ];
@@ -1323,7 +1438,7 @@ function renderSettings() {
   <p class="small" style="color:#26262B;font-size:14px;font-weight:500">Stardust doesn't share periods with Apple Health, so log the start here: tap the pink <b>Cycle</b> chip on Today → <b>My period started today</b>. Forgot? Pick the date from Stardust in the same sheet.</p></section>
   <section class="tile" style="background:var(--blueG)"><span class="chip">Reminders</span>
   <p class="small" style="color:#26262B;font-size:14px;font-weight:500">iPhone reminders work best through the Shortcuts app. Open <b>Shortcuts → Automation → New → Time of Day</b>, pick a time, choose <b>Show Notification</b>, and type the text. Suggested:</p>
-  <div style="background:#fff;border-radius:18px;padding:4px 14px">${[['Water', '08:30 · 11:00 · 15:00'], ['Pre-gym snack', '14:30'], ['Evening check-in', '22:00'], ['Wind-down', '45 min before ' + bedTime(t)], ['Back up your data', 'Sundays']].map(([a, b], i) => `<div class="between" style="min-height:44px;font-size:14px;font-weight:700;${i ? 'border-top:1px solid #F1EFE9' : ''}"><span>${a}</span><span style="color:#3E4A5C">${b}</span></div>`).join('')}</div></section>
+  <div style="background:#fff;border-radius:18px;padding:4px 14px">${[['Iron tablet', '07:30'], ['Water', '08:30 · 11:00 · 15:00'], ['Pre-gym snack', '14:30'], ['Evening check-in', '22:00'], ['Wind-down', '45 min before ' + bedTime(t)], ['Back up your data', 'Sundays']].map(([a, b], i) => `<div class="between" style="min-height:44px;font-size:14px;font-weight:700;${i ? 'border-top:1px solid #F1EFE9' : ''}"><span>${a}</span><span style="color:#3E4A5C">${b}</span></div>`).join('')}</div></section>
   <section class="tile" style="background:var(--greenG)"><span class="chip">Meal photos</span>
   <p style="font-size:14px;font-weight:500">${gKey() ? 'Gemini key saved on this phone. Photo estimates are on.' : 'Add a free Gemini key to estimate meals from a photo. Open any meal → Photo or describe to set it up.'}</p>
   <div class="addrow" style="grid-template-columns:1fr auto"><input id="gKeySet" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${gKey() ? 'Paste a new key to replace' : 'Paste your Gemini key (AQ.\u2026)'}"><button class="pill" style="border:none" data-act="aiKeyTest">${gKey() ? 'Test' : 'Save'}</button></div>
@@ -1418,6 +1533,18 @@ const ACT = {
   foodEdit: a => { mealEdit = !mealEdit; mealSheet(a); },
   foodYesterday: a => { const yv = S.days[addDays(viewDate, -1)].meals[a]; const d = day(viewDate); d.meals[a] = JSON.parse(JSON.stringify({status:yv.status === 'skip' ? 'on' : yv.status, protein:yv.protein, items:yv.items})); const u = foodUse(); yv.items.forEach(f => u[f.n] = (u[f.n] || 0) + 1); saveMeta(); saveDay(viewDate); mealSheet(a); render(); },
   mealProt: a => { const [id, n] = a.split('|'), d = day(viewDate), m = MEALS.find(x => x.id === id); const v = d.meals[id] || {protein:planP(m), status:'on'}; v.protein = Math.max(0, (v.protein || 0) + Number(n)); d.meals[id] = v; saveDay(viewDate); mealSheet(id); render(); },
+  ironSheet: () => ironSheet(), ironTests: () => ironTests(),
+  ironTake: () => { const s = viewDate, d = day(s), i = IR(), tk = ironOf(d), isT = s === todayStr(), last = tk[tk.length - 1];
+    if (tk.length >= i.perDay) { ironSheet(); return; }
+    if (isT && last && toMin(now()) - toMin(last) < 120) { toast('Already logged at ' + last + '. The next one is about 20:00.'); return; }
+    d.iron = d.iron || {}; d.iron.t = tk.concat([isT ? now() : null]); saveDay(s); render(); toast(isT ? 'Logged. Coffee, tea and dairy from ' + addMin(now(), 60) + '.' : 'Logged'); },
+  ironUndo: () => { const d = day(viewDate); if (d.iron && d.iron.t) d.iron.t.pop(); saveDay(viewDate); ironSheet(); render(); },
+  ironStomach: a => { const d = day(viewDate); d.iron = d.iron || {}; const c = d.iron.stomach || []; d.iron.stomach = c.includes(a) ? c.filter(x => x !== a) : a === 'ok' ? ['ok'] : c.filter(x => x !== 'ok').concat([a]); saveDay(viewDate); ironSheet(); render(); },
+  ironTestSave: () => { const v = Number(String(document.getElementById('irV').value).replace(',', '.')), dt = document.getElementById('irD').value, i = IR(); if (!(v > 0) || v > 5000) { toast('Type your ferritin result first'); return; } if (!dt || dt > todayStr()) { toast('Pick the date of the test'); return; } i.tests = i.tests.filter(x => x.date !== dt).concat([{date:dt, v}]).sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1); if (i.testDate && i.testDate <= todayStr()) i.testDate = null; saveMeta(); closeSheet(); render(); toast('Result saved'); },
+  ironNextSave: () => { const v = document.getElementById('irN').value; IR().testDate = v || null; saveMeta(); closeSheet(); render(); toast(v ? 'Next test: ' + short(v) : 'Date cleared'); },
+  ironTestDel: a => { IR().tests.splice(Number(a), 1); saveMeta(); ironTests(); render(); },
+  ironGP: () => openSheet(`<div class="between"><h2 style="font-size:20px">Summary for your GP</h2>${X_BTN}</div><p style="white-space:pre-line;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;font-size:14px;overflow-wrap:anywhere">${esc(ironSummary())}</p><button class="btn" data-act="ironCopy">Copy</button>`),
+  ironCopy: () => { try { navigator.clipboard.writeText(ironSummary()).then(() => toast('Copied'), () => toast('Copy was blocked. Select the text instead.')); } catch (e) { toast('Copy was blocked. Select the text instead.'); } },
   toggleRoutine: a => { const d = day(viewDate); d.routines[a] = !d.routines[a]; saveDay(viewDate); render(); },
   habit: a => { const d = day(viewDate); d.habits[a] = !d.habits[a]; saveDay(viewDate); render(); },
   amSheet: () => amSheet(), pmSheet: () => pmSheet(), stepsSheet: () => stepsSheet(), cycleSheet: () => cycleSheet(), measSheet: () => measSheet(),
@@ -1462,6 +1589,7 @@ const ACT = {
     if (k === 'water') st.waterOverride = Math.max(500, Math.min(4000, waterGoal(t) + 250 * n));
     if (k === 'steps') st.stepsOverride = Math.max(2000, Math.min(20000, stepsGoal(t) + 500 * n));
     if (k === 'bed') { const [h, m] = bedTime(t).split(':').map(Number); let mins = (h < 12 ? h + 24 : h) * 60 + m + 15 * n; mins = Math.max(21 * 60 + 30, Math.min(26 * 60, mins)); st.bedOverride = pad(Math.floor(mins / 60) % 24) + ':' + pad(mins % 60); }
+    if (k === 'iron') { const i = IR(), nv = Math.max(1, Math.min(2, i.perDay + n)); if (nv !== i.perDay) { if (i.changedOn === t && i.prev === nv) { i.changedOn = null; i.prev = null; } else { i.prev = i.perDay; i.changedOn = t; } i.perDay = nv; } }
     if (k === 'glass') st.glass = Math.max(100, Math.min(600, st.glass + 50 * n));
     if (k === 'bottle') st.bottle = Math.max(250, Math.min(1500, st.bottle + 50 * n));
     saveMeta(); render(); },
@@ -1515,9 +1643,9 @@ async function exportFile(name, data, type) {
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); S.lastBackup = todayStr(); saveMeta(); render(); } catch (e) { toast('Downloads are blocked here. Use Copy backup.'); }
 }
 function toCSV() {
-  const head = ['date','week','cycle_day','water_ml','protein_g','meals_on_plan','meals_off_plan','steps','sleep_h','sleep_q','weight','energy','mood','stress','cravings','workout','sets_done','walk_min','stretch_morning','stretch_after','stretch_evening','lights_out_on_time','score_pct','foods','carbs_g','fat_g','kcal'];
+  const head = ['date','week','cycle_day','water_ml','protein_g','meals_on_plan','meals_off_plan','steps','sleep_h','sleep_q','weight','energy','mood','stress','cravings','workout','sets_done','walk_min','stretch_morning','stretch_after','stretch_evening','lights_out_on_time','score_pct','foods','carbs_g','fat_g','kcal','iron_tablets','stomach'];
   const lines = [head.join(',')];
-  Object.keys(S.days).sort().forEach(k => { const d = day(k); lines.push([k, weekOf(k), cycleDay(k) || '', waterTotal(d), protein(d), MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'on').length, MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'off').length, d.steps || '', d.am.sleepH || '', d.am.sleepQ || '', d.am.weight || '', d.pm.energy || '', d.pm.mood || '', d.pm.stress || '', d.pm.cravings || '', d.workout ? d.workout.session : '', workoutSets(d), d.workout && d.workout.walkDone ? d.workout.walkMin : '', d.routines.morning ? 1 : 0, d.routines.after ? 1 : 0, d.routines.evening ? 1 : 0, d.habits.windDown ? 1 : 0, Math.round(score(k).pct * 100), MEALS.map(m => mealItemsText(d.meals[m.id])).filter(Boolean).join(' / ').replace(/,/g, ';'), macros(d, k).c, macros(d, k).f, macros(d, k).k].join(',')); });
+  Object.keys(S.days).sort().forEach(k => { const d = day(k); lines.push([k, weekOf(k), cycleDay(k) || '', waterTotal(d), protein(d), MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'on').length, MEALS.filter(m => d.meals[m.id] && d.meals[m.id].status === 'off').length, d.steps || '', d.am.sleepH || '', d.am.sleepQ || '', d.am.weight || '', d.pm.energy || '', d.pm.mood || '', d.pm.stress || '', d.pm.cravings || '', d.workout ? d.workout.session : '', workoutSets(d), d.workout && d.workout.walkDone ? d.workout.walkMin : '', d.routines.morning ? 1 : 0, d.routines.after ? 1 : 0, d.routines.evening ? 1 : 0, d.habits.windDown ? 1 : 0, Math.round(score(k).pct * 100), MEALS.map(m => mealItemsText(d.meals[m.id])).filter(Boolean).join(' / ').replace(/,/g, ';'), macros(d, k).c, macros(d, k).f, macros(d, k).k, ironOf(d).length || '', ((d.iron && d.iron.stomach) || []).join(' ')].join(',')); });
   return lines.join('\n');
 }
 
